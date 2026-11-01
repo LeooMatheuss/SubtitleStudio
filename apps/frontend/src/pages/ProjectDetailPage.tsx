@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, Download, Languages, Play, RotateCcw, Trash2,
+  AlertTriangle, ArrowLeft, Check, Download, FolderOpen, Languages, Play, RotateCcw, Save, Trash2,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { usePoll, formatBytes, formatDuration } from '../hooks';
@@ -79,6 +79,17 @@ export function ProjectDetailPage() {
 
   const select = useCallback((segId: string | null) => setSelectedId(segId), []);
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveVideo = useCallback(async () => {
+    setSaveError(null);
+    try {
+      await api.saveVideo(id!);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    }
+    void refresh();
+  }, [id, refresh]);
+
   const selectByIndex = useCallback((dir: 1 | -1) => {
     if (!segments.length) return;
     const cur = segments.findIndex((s) => s.id === selectedId);
@@ -117,15 +128,14 @@ export function ProjectDetailPage() {
         case 's': case 'S':
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
-            setSaveState('saved');
-            setTimeout(() => setSaveState('idle'), 1500);
+            void saveVideo();
           }
           break;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [playheadMs, selectByIndex]);
+  }, [playheadMs, selectByIndex, saveVideo]);
 
   const onStyleChange = useCallback((patch: Partial<SubtitleStyle>) => {
     setStyleOverride((s) => ({ ...(s ?? style!), ...patch }));
@@ -173,12 +183,36 @@ export function ProjectDetailPage() {
               <Languages size={14} /> {showOriginal ? 'Original' : 'PT-BR'}
             </button>
           )}
-          {['imported', 'failed', 'cancelled', 'awaiting_review', 'completed'].includes(project.status) && (
+          {hasEditor && !active && (
+            <button
+              onClick={() => void saveVideo()}
+              className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white ${
+                project.unsavedChanges || !project.videoSavedAt ? 'bg-accent hover:bg-accent/90' : 'bg-emerald-600/80 hover:bg-emerald-600'
+              }`}
+              title="Gera o vídeo com as legendas atuais e sobrescreve o vídeo salvo (Ctrl+S)"
+            >
+              {project.unsavedChanges || !project.videoSavedAt ? <><Save size={15} /> Salvar vídeo</> : <><Check size={15} /> Vídeo salvo</>}
+            </button>
+          )}
+          {project.status === 'imported' && (
             <button
               onClick={async () => { await api.processProject(project.id, {}); void refresh(); }}
               className="flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90"
             >
-              {project.status === 'imported' ? <><Play size={15} /> Processar</> : <><RotateCcw size={15} /> Reprocessar</>}
+              <Play size={15} /> Processar
+            </button>
+          )}
+          {['failed', 'cancelled', 'awaiting_review', 'completed'].includes(project.status) && (
+            <button
+              onClick={async () => {
+                if (hasEditor && !confirm('Reprocessar transcreve e traduz de novo, descartando as edições de texto feitas. Continuar?')) return;
+                await api.processProject(project.id, {});
+                void refresh();
+              }}
+              className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm text-zinc-300 hover:bg-surface-2"
+              title="Transcrever e traduzir novamente"
+            >
+              <RotateCcw size={15} /> Reprocessar
             </button>
           )}
           {active && (
@@ -189,7 +223,7 @@ export function ProjectDetailPage() {
           )}
           <button
             onClick={async () => {
-              if (confirm('Excluir este projeto e seus arquivos gerados?')) {
+              if (confirm('Excluir este projeto da plataforma?\n\nO vídeo já salvo na pasta "Meus Projetos" é mantido no seu computador.')) {
                 await api.deleteProject(project.id);
                 navigate('/projetos');
               }
@@ -212,8 +246,42 @@ export function ProjectDetailPage() {
           <ProgressBar value={project.progress} />
         </div>
       )}
-      {project.status === 'failed' && project.error && (
-        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{project.error}</p>
+      {(saveError || ((project.status === 'failed' || project.status === 'awaiting_review') && project.error)) && (
+        <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{saveError ?? project.error}</p>
+      )}
+
+      {/* vídeo salvo em "Meus Projetos" */}
+      {hasEditor && (
+        <section className={`flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 ${
+          project.unsavedChanges ? 'border-amber-500/30 bg-amber-500/5' : 'border-line-soft bg-surface-1'
+        }`}>
+          <div className="min-w-0 flex-1">
+            {project.unsavedChanges ? (
+              <p className="flex items-center gap-2 text-sm text-amber-300">
+                <AlertTriangle size={15} /> Há alterações ainda não aplicadas ao vídeo. Clique em <b>Salvar vídeo</b> para sobrescrever.
+              </p>
+            ) : data?.savedVideoExists ? (
+              <p className="flex items-center gap-2 text-sm text-emerald-300">
+                <Check size={15} /> Vídeo legendado salvo{project.videoSavedAt ? ` em ${new Date(project.videoSavedAt).toLocaleString('pt-BR')}` : ''}
+              </p>
+            ) : active ? (
+              <p className="text-sm text-zinc-400">O vídeo legendado será salvo automaticamente ao final.</p>
+            ) : (
+              <p className="text-sm text-zinc-400">O vídeo legendado ainda não foi salvo.</p>
+            )}
+            <p className="mt-0.5 truncate font-mono text-[11px] text-zinc-500" title={data?.outputPath ?? data?.outputRoot}>
+              {data?.outputPath
+                ? `${data.outputPath}/${project.outputVideo ?? ''}`
+                : `${data?.outputRoot ?? 'Meus Projetos'}/${project.name}/`}
+            </p>
+          </div>
+          <button
+            onClick={() => void api.openFolder(project.id).catch((e) => setSaveError(e.message))}
+            className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs text-zinc-300 hover:border-accent/50 hover:text-accent"
+          >
+            <FolderOpen size={14} /> Abrir pasta
+          </button>
+        </section>
       )}
 
       {/* editor */}
@@ -271,7 +339,7 @@ export function ProjectDetailPage() {
           />
           {selected && (
             <p className="text-[11px] text-zinc-600">
-              Selecionado #{selected.idx + 1} · Espaço: play/pause · ←/→: ±5s (Shift: ±1s) · ↑/↓ ou J/K: legenda anterior/próxima · Ctrl+S: salvar
+              Selecionado #{selected.idx + 1} · Espaço: play/pause · ←/→: ±5s (Shift: ±1s) · ↑/↓ ou J/K: legenda anterior/próxima · Ctrl+S: salvar vídeo
             </p>
           )}
         </>

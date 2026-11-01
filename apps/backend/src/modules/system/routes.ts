@@ -27,7 +27,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
     return {
       version: config.version,
       ffmpeg: await ffmpegVersion(config.ffmpegBin, log),
-      paths: { storage: config.paths.storage, exports: config.paths.exports },
+      paths: { storage: config.paths.storage, exports: config.paths.exports, output: config.paths.output },
       ollamaUrl: config.ollamaUrl,
       worker: workerInfo,
       workerError,

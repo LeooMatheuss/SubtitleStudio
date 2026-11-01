@@ -1,10 +1,11 @@
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../server.js';
-import { badRequest, notFound } from '../../utils/errors.js';
+import { AppError, badRequest, notFound } from '../../utils/errors.js';
 import { assertValidId, safeJoin } from '../../utils/paths.js';
 import { PROJECT_STATUSES } from '../../database/types.js';
 import { fixTiming } from '../subtitles/layout.js';
@@ -58,7 +59,9 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
       ? fs.readdirSync(dir).filter((f) => /\.(srt|vtt)$/i.test(f))
       : [];
     const job = db.jobs.activeForProject(id);
-    return { project, segments, subtitleFiles: files, activeJob: job };
+    const outputPath = project.outputFolder ? safeJoin(config.paths.output, project.outputFolder) : null;
+    const savedVideoExists = !!(outputPath && project.outputVideo && fs.existsSync(path.join(outputPath, project.outputVideo)));
+    return { project, segments, subtitleFiles: files, activeJob: job, outputPath, outputRoot: config.paths.output, savedVideoExists };
   });
 
   // Exclusão em lote: { ids: [...] } ou { status: 'failed' } para limpar por filtro.
@@ -124,6 +127,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     const id = assertValidId((req.params as { id: string }).id);
     const patch = segmentPatchSchema.parse(req.body ?? {});
     const seg = db.segments.update(id, patch);
+    db.projects.update(seg.projectId, { unsavedChanges: true });
     regenerateSubtitleFiles(db, config, settings, seg.projectId);
     return { segment: seg };
   });
@@ -209,6 +213,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
       throw badRequest(err instanceof Error ? err.message : String(err));
     }
     persistCues(db, id, cues);
+    if (changed > 0) db.projects.update(id, { unsavedChanges: true });
     regenerateSubtitleFiles(db, config, settings, id);
     return { changed, segments: db.segments.listByProject(id) };
   });
@@ -232,8 +237,36 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!project) throw notFound('Projeto');
     const patch = styleSchema.parse(req.body ?? {});
     const style: SubtitleStyle = { ...DEFAULT_SUBTITLE_STYLE, ...project.subtitleStyle, ...patch };
-    const updated = db.projects.update(id, { subtitleStyle: style });
+    const updated = db.projects.update(id, { subtitleStyle: style, unsavedChanges: true });
     return { subtitleStyle: updated.subtitleStyle };
+  });
+
+  // Salva (ou re-salva, sobrescrevendo) o vídeo legendado em "Meus Projetos".
+  app.post('/api/projects/:id/save', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    if (!db.segments.listByProject(id).length) throw badRequest('Processe o vídeo antes de salvar', 'no_segments');
+    const job = queue().enqueueExport(id);
+    if (!job) throw badRequest('Este projeto já está em processamento ou sendo salvo', 'already_queued');
+    return { job };
+  });
+
+  // Abre a pasta do projeto no gerenciador de arquivos do sistema (servidor é local).
+  app.post('/api/projects/:id/open-folder', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const dir = project.outputFolder ? safeJoin(config.paths.output, project.outputFolder) : config.paths.output;
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      const child = spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
+    } catch {
+      throw new AppError(501, 'open_folder_unavailable', `Abra manualmente: ${dir}`);
+    }
+    return { ok: true, path: dir };
   });
 }
 

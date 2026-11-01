@@ -14,6 +14,7 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   STORAGE_DIR: z.string().default('./storage'),
   MODELS_DIR: z.string().optional(),
+  OUTPUT_DIR: z.string().default('./Meus Projetos'),
   DATABASE_FILE: z.string().optional(),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(10240),
   MAX_BATCH_FILES: z.coerce.number().int().min(1).max(100).default(100),
@@ -43,6 +44,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       projects: path.join(storageDir, 'projects'),
       temporary: path.join(storageDir, 'temporary'),
       exports: path.join(storageDir, 'exports'),
+      /** Pasta visível ao usuário com os vídeos legendados ("Meus Projetos/<nome>/"). */
+      output: fromRoot(e.OUTPUT_DIR),
       models: e.MODELS_DIR ? fromRoot(e.MODELS_DIR) : path.join(storageDir, 'models'),
       database: e.DATABASE_FILE ? fromRoot(e.DATABASE_FILE) : path.join(storageDir, 'subtitle-studio.db'),
       frontendDist: path.join(ROOT_DIR, 'apps/frontend/dist'),

@@ -23,6 +23,10 @@ export interface Project {
   status: ProjectStatus;
   stageMessage: string | null;
   subtitleStyle: SubtitleStyle;
+  outputFolder: string | null;
+  outputVideo: string | null;
+  videoSavedAt: string | null;
+  unsavedChanges: boolean;
   progress: number;
   error: string | null;
   processingStartedAt: string | null;

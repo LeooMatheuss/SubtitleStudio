@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Copy, Film, Music, Trash2 } from 'lucide-react';
+import { CheckCircle2, Copy, Film, Music, Trash2 } from 'lucide-react';
 import type { Project } from '../types';
 import { formatBytes, formatDuration } from '../hooks';
 import { ProgressBar } from './ProgressBar';
@@ -33,6 +33,11 @@ export function ProjectRow({ project, onCancel, onDelete }: {
           <span>{formatDuration(project.durationSec)}</span>
           {project.width && <span>{project.width}×{project.height}</span>}
           {project.detectedLanguage && <span>idioma: {project.detectedLanguage}</span>}
+          {project.videoSavedAt && (
+            <span className="inline-flex items-center gap-1 text-emerald-400" title={`Vídeo legendado salvo${project.unsavedChanges ? ' (há alterações não salvas)' : ''}`}>
+              <CheckCircle2 size={11} /> {project.unsavedChanges ? 'salvo*' : 'salvo'}
+            </span>
+          )}
           {project.transcriptionModel && <span>modelo: {project.transcriptionModel}</span>}
         </div>
         {active && (

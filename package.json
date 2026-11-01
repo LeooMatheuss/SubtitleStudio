@@ -2,7 +2,7 @@
   "name": "subtitle-studio",
   "version": "0.1.0",
   "private": true,
-  "description": "Plataforma local de transcrição, tradução e legendagem automática de vídeos",
+  "description": "Plataforma local de transcri\u00e7\u00e3o, tradu\u00e7\u00e3o e legendagem autom\u00e1tica de v\u00eddeos",
   "workspaces": [
     "apps/backend",
     "apps/frontend"
@@ -14,7 +14,8 @@
     "start": "npm run start -w apps/backend",
     "typecheck": "npm run typecheck -w apps/backend && npm run typecheck -w apps/frontend",
     "test": "npm run test -w apps/backend",
-    "test:integration": "npm run test:integration -w apps/backend"
+    "test:integration": "npm run test:integration -w apps/backend",
+    "dev": "./scripts/dev.sh"
   },
   "engines": {
     "node": ">=20.11"

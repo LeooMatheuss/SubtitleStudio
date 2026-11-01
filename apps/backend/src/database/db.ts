@@ -75,6 +75,12 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE projects ADD COLUMN subtitle_style TEXT NOT NULL DEFAULT '{}';
   `,
+  `
+  ALTER TABLE projects ADD COLUMN output_folder TEXT;
+  ALTER TABLE projects ADD COLUMN output_video TEXT;
+  ALTER TABLE projects ADD COLUMN video_saved_at TEXT;
+  ALTER TABLE projects ADD COLUMN unsaved_changes INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDatabase(file: string): DB {

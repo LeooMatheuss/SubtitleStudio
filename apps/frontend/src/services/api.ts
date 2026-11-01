@@ -62,7 +62,14 @@ export const api = {
     req<{ items: Project[]; total: number }>(`/api/projects?${new URLSearchParams(params)}`),
 
   getProject: (id: string) =>
-    req<{ project: Project; segments: Segment[]; subtitleFiles: string[]; activeJob: Job | null }>(`/api/projects/${id}`),
+    req<{
+      project: Project; segments: Segment[]; subtitleFiles: string[]; activeJob: Job | null;
+      outputPath: string | null; outputRoot: string; savedVideoExists: boolean;
+    }>(`/api/projects/${id}`),
+
+  saveVideo: (id: string) => req<{ job: Job }>(`/api/projects/${id}/save`, { method: 'POST' }),
+
+  openFolder: (id: string) => req<{ ok: boolean; path: string }>(`/api/projects/${id}/open-folder`, { method: 'POST' }),
 
   deleteProject: (id: string) => req(`/api/projects/${id}`, { method: 'DELETE' }),
 

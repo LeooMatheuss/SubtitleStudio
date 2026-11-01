@@ -11,6 +11,7 @@ async function main() {
   fs.mkdirSync(config.paths.temporary, { recursive: true });
   fs.mkdirSync(config.paths.exports, { recursive: true });
   fs.mkdirSync(config.paths.models, { recursive: true });
+  fs.mkdirSync(config.paths.output, { recursive: true });
 
   const db = createDatabase(config.paths.database);
   const settings = new SettingsService(db.settings);

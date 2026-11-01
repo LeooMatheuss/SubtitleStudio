@@ -2,7 +2,7 @@ import type { DB } from './db.js';
 import {
   DEFAULT_SUBTITLE_STYLE,
   type Job, type JobRepository, type JobStatus, type Project, type ProjectFilter,
-  type ProjectRepository, type Segment, type SegmentRepository, type SettingsRepository,
+  type ProjectRepository, type ProjectCreate, type Segment, type SegmentRepository, type SettingsRepository,
 } from './types.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -18,6 +18,8 @@ const COL: Record<string, string> = {
   targetLanguage: 'target_language', transcriptionModel: 'transcription_model',
   translationProvider: 'translation_provider', status: 'status', stageMessage: 'stage_message',
   progress: 'progress', error: 'error', subtitleStyle: 'subtitle_style',
+  outputFolder: 'output_folder', outputVideo: 'output_video', videoSavedAt: 'video_saved_at',
+  unsavedChanges: 'unsaved_changes',
   processingStartedAt: 'processing_started_at',
   processingFinishedAt: 'processing_finished_at', updatedAt: 'updated_at',
 };
@@ -33,6 +35,8 @@ function toProject(r: any): Project {
     transcriptionModel: r.transcription_model, translationProvider: r.translation_provider,
     status: r.status, stageMessage: r.stage_message, progress: r.progress, error: r.error,
     subtitleStyle: safeParseStyle(r.subtitle_style),
+    outputFolder: r.output_folder ?? null, outputVideo: r.output_video ?? null,
+    videoSavedAt: r.video_saved_at ?? null, unsavedChanges: !!r.unsaved_changes,
     processingStartedAt: r.processing_started_at, processingFinishedAt: r.processing_finished_at,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
@@ -65,7 +69,10 @@ function toJob(r: any): Job {
 export class SqliteProjectRepository implements ProjectRepository {
   constructor(private readonly db: DB) {}
 
-  create(p: Omit<Project, 'createdAt' | 'updatedAt'>): Project {
+  create(input: ProjectCreate): Project {
+    const p: Omit<Project, 'createdAt' | 'updatedAt'> = {
+      outputFolder: null, outputVideo: null, videoSavedAt: null, unsavedChanges: false, ...input,
+    };
     const ts = now();
     this.db.prepare(`INSERT INTO projects (
       id,name,original_filename,stored_filename,file_hash,duplicate_of,size_bytes,duration_sec,width,height,
@@ -211,6 +218,13 @@ export class SqliteJobRepository implements JobRepository {
 
   activeForProject(projectId: string): Job | null {
     const row = this.db.prepare(`SELECT * FROM jobs WHERE project_id = ? AND status IN ('queued','running')`).get(projectId);
+    return row ? toJob(row) : null;
+  }
+
+  lastFinished(projectId: string, type: Job['type']): Job | null {
+    const row = this.db.prepare(
+      `SELECT * FROM jobs WHERE project_id = ? AND type = ? AND status IN ('completed','failed','cancelled') ORDER BY finished_at DESC LIMIT 1`,
+    ).get(projectId, type);
     return row ? toJob(row) : null;
   }
 

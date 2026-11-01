@@ -75,10 +75,12 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
       const res = await fetch(`${baseUrl}/api/projects/${projectId}`);
       const data = await res.json() as { project: ProjectView };
       project = data.project;
-      if (project && ['awaiting_review', 'failed', 'cancelled'].includes(project.status)) break;
+      if (project && ['awaiting_review', 'completed', 'failed', 'cancelled'].includes(project.status)) break;
       await new Promise((r) => setTimeout(r, 2000));
     }
-    expect(project?.status, project?.error ?? '').toBe('awaiting_review');
+    // 'awaiting_review' ocorre antes do salvamento automático do vídeo terminar;
+    // 'completed' quando o vídeo legendado já está na pasta de saída.
+    expect(['awaiting_review', 'completed'], project?.error ?? '').toContain(project?.status);
     expect(project?.detectedLanguage).toBe('en');
 
     // Segmentos persistidos
@@ -155,6 +157,41 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
     const styleBody = await styleRes.json() as { subtitleStyle: { color: string; position: string } };
     expect(styleBody.subtitleStyle.color).toBe('#facc15');
     expect(styleBody.subtitleStyle.position).toBe('top');
+
+    // Salvamento do vídeo legendado na pasta de saída (e sobrescrita)
+    const waitDone = async () => {
+      const dl = Date.now() + 120_000;
+      for (;;) {
+        const p = await (await fetch(`${baseUrl}/api/projects/${projectId}`)).json() as {
+          project: { status: string; outputFolder?: string | null; outputVideo?: string | null };
+          outputPath: string | null;
+        };
+        if (['completed', 'awaiting_review'].includes(p.project.status) && p.project.outputFolder) return p;
+        if (!['queued', 'exporting', 'completed'].includes(p.project.status)) throw new Error(`status inesperado: ${p.project.status}`);
+        if (Date.now() > dl) throw new Error('timeout aguardando salvamento');
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    };
+    await fetch(`${baseUrl}/api/projects/${projectId}/save`, { method: 'POST' });
+    const saved = await waitDone();
+    expect(saved.project.outputFolder).toBeTruthy();
+    const outDir = saved.outputPath!;
+    const videoName = saved.project.outputVideo!;
+    const videoPath = path.join(outDir, videoName);
+    expect(fs.existsSync(videoPath)).toBe(true);
+    expect(fs.statSync(videoPath).size).toBeGreaterThan(0);
+    expect(videoName).toContain('legendado');
+    // Legendas também são gravadas na mesma pasta
+    expect(fs.readdirSync(outDir).some((f) => f.endsWith('.pt-BR.srt'))).toBe(true);
+    // Segundo salvamento sobrescreve sem duplicar arquivos
+    const mtime1 = fs.statSync(videoPath).mtimeMs;
+    await new Promise((r) => setTimeout(r, 50));
+    await fetch(`${baseUrl}/api/projects/${projectId}/save`, { method: 'POST' });
+    await waitDone();
+    const filesNow = fs.readdirSync(outDir).filter((f) => f.endsWith('.mp4'));
+    expect(filesNow).toEqual([videoName]);
+    expect(fs.statSync(videoPath).mtimeMs).toBeGreaterThan(mtime1);
+    expect(fs.existsSync(path.join(outDir, `.${videoName}.tmp.mp4`))).toBe(false);
   }, 320_000);
 
   it('rejeita host externo (DNS rebinding)', async () => {

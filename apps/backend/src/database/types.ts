@@ -40,6 +40,13 @@ export interface Project {
   progress: number;
   error: string | null;
   subtitleStyle: SubtitleStyle;
+  /** Nome da subpasta em "Meus Projetos" (estável, definido no 1º salvamento). */
+  outputFolder: string | null;
+  /** Nome do vídeo legendado dentro da subpasta. */
+  outputVideo: string | null;
+  videoSavedAt: string | null;
+  /** Há edições (texto/tempo/estilo) ainda não gravadas no vídeo salvo. */
+  unsavedChanges: boolean;
   processingStartedAt: string | null;
   processingFinishedAt: string | null;
   createdAt: string;
@@ -104,10 +111,12 @@ export interface SegmentRepositoryBatch {
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
+export type JobType = 'process' | 'export';
+
 export interface Job {
   id: string;
   projectId: string;
-  type: 'process';
+  type: JobType;
   status: JobStatus;
   options: Record<string, unknown>;
   attempts: number;
@@ -126,9 +135,13 @@ export interface ProjectFilter {
   sort?: 'created_desc' | 'created_asc' | 'name' | 'duration';
 }
 
+/** Campos de saída são opcionais na criação (preenchidos no primeiro salvamento). */
+export type ProjectCreate = Omit<Project, 'createdAt' | 'updatedAt' | 'outputFolder' | 'outputVideo' | 'videoSavedAt' | 'unsavedChanges'>
+  & Partial<Pick<Project, 'outputFolder' | 'outputVideo' | 'videoSavedAt' | 'unsavedChanges'>>;
+
 /** Contratos de persistência: permitem trocar SQLite por PostgreSQL futuramente. */
 export interface ProjectRepository {
-  create(p: Omit<Project, 'createdAt' | 'updatedAt'>): Project;
+  create(p: ProjectCreate): Project;
   get(id: string): Project | null;
   list(filter?: ProjectFilter): { items: Project[]; total: number };
   update(id: string, patch: Partial<Omit<Project, 'id' | 'createdAt'>>): Project;
@@ -149,6 +162,7 @@ export interface JobRepository {
   get(id: string): Job | null;
   nextQueued(): Job | null;
   activeForProject(projectId: string): Job | null;
+  lastFinished(projectId: string, type: JobType): Job | null;
   update(id: string, patch: Partial<Omit<Job, 'id' | 'projectId' | 'createdAt'>>): Job;
   listByStatus(statuses: JobStatus[]): Job[];
   requeueInterrupted(): number;

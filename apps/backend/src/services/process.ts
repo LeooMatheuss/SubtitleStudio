@@ -5,6 +5,8 @@ import type { FastifyBaseLogger } from 'fastify';
 export interface RunOptions {
   args: string[];
   stdin?: string;
+  /** Diretório de trabalho do processo (permite referenciar arquivos por nome relativo). */
+  cwd?: string;
   signal?: AbortSignal;
   /** Linhas emitidas no stdout, para protocolos JSON Lines. */
   onStdoutLine?: (line: string) => void;
@@ -26,6 +28,7 @@ export async function runProcess(
 ): Promise<RunResult> {
   const child: ChildProcess = spawn(bin, opts.args, {
     stdio: [opts.stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+    cwd: opts.cwd,
     windowsHide: true,
   });
   const stderrChunks: string[] = [];

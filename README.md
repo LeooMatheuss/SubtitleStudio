@@ -90,9 +90,12 @@ IA e armazenamento) para permitir uma futura evolução para SaaS.
 - Todos os projetos ficam salvos (vídeo, transcrição, tradução e estilo) até serem excluídos
 - Busca, filtros por status, exclusão individual e **limpeza da lista**, preservando projetos em processamento
 
-### Exportação
-- **SRT** e **VTT** traduzidos e na língua original, nomeados a partir do vídeo (`video.pt-BR.srt`)
-- Arquivos sempre gerados a partir do estado atual do editor
+### Exportação e pasta "Meus Projetos"
+- Ao fim do processamento, o **vídeo com as legendas incorporadas** é salvo automaticamente em `Meus Projetos/<nome do vídeo>/`, junto com os arquivos SRT/VTT
+- O botão **Salvar vídeo** (ou `Ctrl+S`) renderiza de novo com texto e estilo atuais e **sobrescreve** o arquivo anterior de forma atômica — nunca fica um arquivo parcial
+- Alterações de texto ou estilo marcam o projeto como pendente até o próximo salvamento
+- **SRT** e **VTT** traduzidos e na língua original, nomeados a partir do vídeo
+- O vídeo salvo não é apagado ao excluir o projeto — é o seu resultado final
 
 ## Arquitetura
 
@@ -213,6 +216,7 @@ As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.examp
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Hosts aceitos (proteção contra DNS rebinding) |
 | `STORAGE_DIR` | `./storage` | Projetos, temporários, exportações e banco |
 | `MODELS_DIR` | `STORAGE_DIR/models` | Diretório dos modelos de IA |
+| `OUTPUT_DIR` | `./Meus Projetos` | Pasta dos vídeos legendados |
 | `MAX_UPLOAD_MB` | `10240` | Tamanho máximo por arquivo |
 | `MAX_BATCH_FILES` | `100` | Arquivos por lote |
 | `PYTHON_BIN` | `./workers/transcription/.venv/bin/python` | Interpretador do worker |
@@ -238,6 +242,8 @@ Todas as rotas ficam sob `/api` e aceitam somente conexões locais.
 | `POST` | `/projects/:id/cancel` | Cancela o processamento |
 | `GET` | `/projects/:id/media` | Streaming da mídia com suporte a Range |
 | `GET` | `/projects/:id/subtitles/:arquivo` | Download de SRT/VTT |
+| `POST` | `/projects/:id/save` | Salva/sobrescreve o vídeo legendado |
+| `POST` | `/projects/:id/open-folder` | Abre a pasta do projeto no gerenciador de arquivos |
 | `PATCH` | `/segments/:id` | Edita texto, tempos ou status de revisão |
 | `POST` | `/projects/:id/segments/batch` | Dividir, unir, duplicar, excluir, inserir, deslocar e substituir |
 | `PUT` | `/projects/:id/style` | Atualiza o estilo da legenda |
@@ -304,7 +310,7 @@ subtitle-studio/
 |---|---|---|
 | 1 | MVP: importação, transcrição, tradução, SRT/VTT | ✅ Concluída |
 | 2 | Editor visual: player, timeline, edição e estilo | ✅ Concluída |
-| 3 | Exportação de vídeo com legenda incorporada e faixa selecionável (MP4/MKV) | Planejada |
+| 3 | Vídeo com legenda incorporada (burn-in) salvo em "Meus Projetos"; faixa selecionável (MKV) | Parcial — burn-in concluído |
 | 4 | Processamento em lote avançado, controle de recursos e exportação em lote | Planejada |
 | 5 | Glossário personalizado, diagnóstico ampliado e preparação para SaaS | Planejada |
 
@@ -319,3 +325,6 @@ Para uso comercial ou na futura versão SaaS, o provedor NLLB deve ser substitu�
 por um modelo de licença permissiva (por exemplo, M2M100 ou MADLAD-400) ou por um
 provedor externo, usando a interface `TranslationProvider`. Detalhes em
 [ADR 0003](docs/adr/0003-modelos-e-licenca.md).
+
+pkill -f "apps/backend/dist/index.js"   # parar
+./scripts/start.sh                      # iniciar

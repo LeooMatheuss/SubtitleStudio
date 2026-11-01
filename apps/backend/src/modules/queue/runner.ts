@@ -14,6 +14,7 @@ import { toSrt } from '../subtitles/srt.js';
 import { toVtt } from '../subtitles/vtt.js';
 import type { Cue, SubtitleRules, TranscriptSegment } from '../subtitles/types.js';
 import { WorkerClient } from '../transcription/client.js';
+import { saveProjectOutput } from '../export/output.js';
 import { NllbTranslationProvider } from '../translation/nllb.js';
 import { OllamaTranslationProvider } from '../translation/ollama.js';
 import type { TranslationProvider } from '../translation/provider.js';
@@ -54,7 +55,7 @@ export class QueueRunner {
     const recovered = this.db.jobs.requeueInterrupted();
     if (recovered > 0) this.log.warn({ recovered }, 'jobs interrompidos reenfileirados');
     // Projetos que estavam em etapa ativa voltam para a fila visualmente.
-    for (const p of this.db.projects.list({ status: ['preparing_audio', 'transcribing', 'translating', 'syncing'] }).items) {
+    for (const p of this.db.projects.list({ status: ['preparing_audio', 'transcribing', 'translating', 'syncing', 'exporting'] }).items) {
       this.db.projects.update(p.id, { status: 'queued', stageMessage: 'Retomado após reinício', progress: 0 });
     }
     void this.loop();
@@ -85,6 +86,14 @@ export class QueueRunner {
       status: 'queued', error: null, progress: 0, stageMessage: 'Na fila de processamento',
       processingStartedAt: null, processingFinishedAt: null,
     });
+    return job;
+  }
+
+  /** Enfileira o salvamento do vídeo legendado em "Meus Projetos" (sobrescreve o anterior). */
+  enqueueExport(projectId: string): Job | null {
+    if (this.db.jobs.activeForProject(projectId)) return null;
+    const job = this.db.jobs.create({ id: newId(), projectId, type: 'export', options: {} });
+    this.db.projects.update(projectId, { status: 'queued', error: null, progress: 0, stageMessage: 'Aguardando para salvar o vídeo' });
     return job;
   }
 
@@ -130,6 +139,7 @@ export class QueueRunner {
       this.db.jobs.update(job.id, { status: 'failed', error: 'projeto removido', finishedAt: new Date().toISOString() });
       return;
     }
+    if (job.type === 'export') return this.executeExport(job, project, signal);
     try {
       await this.pipeline(project, job, signal);
       const finishedAt = new Date().toISOString();
@@ -138,6 +148,8 @@ export class QueueRunner {
         status: 'awaiting_review', progress: 1, stageMessage: 'Legendas prontas para revisão',
         processingFinishedAt: finishedAt, error: null,
       });
+      // Salva automaticamente o vídeo legendado na pasta "Meus Projetos".
+      this.enqueueExport(project.id);
     } catch (err) {
       const cancelled = err instanceof Error && err.name === 'AbortError';
       const finishedAt = new Date().toISOString();
@@ -153,6 +165,43 @@ export class QueueRunner {
         processingFinishedAt: finishedAt,
       });
       if (!cancelled) this.log.error({ err, project: project.id }, 'pipeline falhou');
+    }
+  }
+
+  private async executeExport(job: Job, project: Project, signal: AbortSignal) {
+    // A flag é zerada no início: edições feitas durante a renderização a religam
+    // e continuam aparecendo como pendentes ao final.
+    this.db.projects.update(project.id, { unsavedChanges: false });
+    try {
+      this.setStage(project, 'exporting', 0.01, 'Salvando vídeo legendado');
+      const result = await saveProjectOutput({
+        config: this.config,
+        project,
+        segments: this.db.segments.listByProject(project.id),
+        rules: subtitleRules(this.settings.get()),
+        signal,
+        log: this.log,
+        onProgress: (f) => this.setStage(project, 'exporting', f, 'Salvando vídeo legendado'),
+      });
+      const finishedAt = new Date().toISOString();
+      this.db.jobs.update(job.id, { status: 'completed', finishedAt });
+      this.db.projects.update(project.id, {
+        status: 'completed', progress: 1, error: null,
+        stageMessage: result.video ? 'Vídeo salvo em Meus Projetos' : 'Legendas salvas em Meus Projetos',
+        outputFolder: result.folder, outputVideo: result.video, videoSavedAt: finishedAt,
+      });
+    } catch (err) {
+      const cancelled = err instanceof Error && err.name === 'AbortError';
+      this.db.jobs.update(job.id, {
+        status: cancelled ? 'cancelled' : 'failed', error: errorMessage(err).slice(0, 500), finishedAt: new Date().toISOString(),
+      });
+      // As legendas continuam íntegras: o projeto volta para revisão com a mensagem de erro.
+      this.db.projects.update(project.id, {
+        status: 'awaiting_review', progress: 1, unsavedChanges: true,
+        stageMessage: cancelled ? 'Salvamento cancelado' : 'Falha ao salvar o vídeo',
+        error: cancelled ? null : errorMessage(err).slice(0, 500),
+      });
+      if (!cancelled) this.log.error({ err, project: project.id }, 'salvamento do vídeo falhou');
     }
   }
 
