@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="Subtitle Studio" width="420" />
+
 # Subtitle Studio
 
 **Transcrição, tradução e legendagem automática de vídeos — 100% local.**
