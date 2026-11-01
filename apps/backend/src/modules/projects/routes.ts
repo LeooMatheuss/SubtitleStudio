@@ -1,0 +1,277 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { z } from 'zod';
+import type { FastifyInstance } from 'fastify';
+import type { AppContext } from '../../server.js';
+import { badRequest, notFound } from '../../utils/errors.js';
+import { assertValidId, safeJoin } from '../../utils/paths.js';
+import { PROJECT_STATUSES } from '../../database/types.js';
+import { fixTiming } from '../subtitles/layout.js';
+import { toSrt } from '../subtitles/srt.js';
+import { toVtt } from '../subtitles/vtt.js';
+import { subtitleRules } from '../settings/schema.js';
+import {
+  opDelete, opDuplicate, opInsert, opMerge, opReplaceAll, opShift, opSplit, type EditableCue,
+} from '../subtitles/ops.js';
+import { DEFAULT_SUBTITLE_STYLE, type Segment, type SubtitleStyle } from '../../database/types.js';
+
+const processSchema = z.object({
+  sourceLanguage: z.string().max(10).optional(),
+  model: z.enum(['tiny', 'base', 'small', 'medium', 'large-v3']).optional(),
+  provider: z.enum(['nllb', 'ollama']).optional(),
+  targetLanguage: z.string().max(10).optional(),
+});
+
+const segmentPatchSchema = z.object({
+  startMs: z.number().int().min(0).optional(),
+  endMs: z.number().int().min(0).optional(),
+  sourceText: z.string().max(2000).optional(),
+  translatedText: z.string().max(2000).optional(),
+  reviewStatus: z.enum(['pending', 'reviewed']).optional(),
+});
+
+export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
+  const { db, config, settings } = ctx;
+  const queue = () => ctx.queue;
+
+  app.get('/api/projects', async (req) => {
+    const q = req.query as Record<string, string>;
+    const statuses = q.status ? q.status.split(',').filter((s) => (PROJECT_STATUSES as readonly string[]).includes(s)) : undefined;
+    return db.projects.list({
+      search: q.search || undefined,
+      status: statuses as never,
+      language: q.language || undefined,
+      limit: Math.min(Number(q.limit) || 50, 200),
+      offset: Number(q.offset) || 0,
+      sort: (q.sort as never) || 'created_desc',
+    });
+  });
+
+  app.get('/api/projects/:id', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const segments = db.segments.listByProject(id);
+    const dir = safeJoin(config.paths.projects, id);
+    const files = fs.existsSync(dir)
+      ? fs.readdirSync(dir).filter((f) => /\.(srt|vtt)$/i.test(f))
+      : [];
+    const job = db.jobs.activeForProject(id);
+    return { project, segments, subtitleFiles: files, activeJob: job };
+  });
+
+  // Exclusão em lote: { ids: [...] } ou { status: 'failed' } para limpar por filtro.
+  // Projetos em processamento são ignorados por segurança.
+  const deleteSchema = z.object({
+    ids: z.array(z.string().uuid()).max(200).optional(),
+    status: z.array(z.enum(PROJECT_STATUSES)).max(12).optional(),
+  }).refine((b) => (b.ids?.length ?? 0) > 0 || (b.status?.length ?? 0) > 0, { message: 'Informe ids ou status' });
+
+  app.delete('/api/projects', async (req) => {
+    const body = deleteSchema.parse(req.body ?? {});
+    let targets: string[];
+    if (body.ids?.length) {
+      targets = body.ids;
+    } else {
+      targets = db.projects.list({ status: body.status, limit: 500 }).items.map((p) => p.id);
+    }
+    let deleted = 0;
+    const skipped: string[] = [];
+    for (const id of targets) {
+      const p = db.projects.get(id);
+      if (!p) continue;
+      if (db.jobs.activeForProject(id)) {
+        skipped.push(p.originalFilename);
+        continue;
+      }
+      db.projects.delete(id);
+      await fsp.rm(safeJoin(config.paths.projects, id), { recursive: true, force: true });
+      deleted++;
+    }
+    return { deleted, skipped };
+  });
+
+  app.delete('/api/projects/:id', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    queue().cancelProject(id);
+    db.projects.delete(id);
+    await fsp.rm(safeJoin(config.paths.projects, id), { recursive: true, force: true });
+    return { ok: true };
+  });
+
+  app.post('/api/projects/:id/process', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const body = processSchema.parse(req.body ?? {});
+    const job = queue().enqueue(id, body);
+    if (!job) throw badRequest('Este projeto já está na fila ou em processamento', 'already_queued');
+    return { job };
+  });
+
+  app.post('/api/projects/:id/cancel', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    if (!queue().cancelProject(id)) throw badRequest('Nenhum processamento ativo para este projeto');
+    return { ok: true };
+  });
+
+  app.patch('/api/segments/:id', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const patch = segmentPatchSchema.parse(req.body ?? {});
+    const seg = db.segments.update(id, patch);
+    regenerateSubtitleFiles(db, config, settings, seg.projectId);
+    return { segment: seg };
+  });
+
+  // Download SEMPRE renderizado a partir dos segmentos atuais (edições refletidas).
+  app.get('/api/projects/:id/subtitles/:file', async (req, reply) => {
+    const { id, file } = req.params as { id: string; file: string };
+    assertValidId(id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const m = /^(.+)\.([a-zA-Z\-]+)\.(srt|vtt)$/i.exec(file);
+    if (!m) throw badRequest('Arquivo inválido');
+    const kind = m[2]!.toLowerCase() === project.targetLanguage.toLowerCase() ? 'translated' : 'original';
+    const format = m[3]!.toLowerCase();
+    const cues = projectCues(db, id);
+    if (!cues.length) throw notFound('Legenda');
+    const rules = subtitleRules(settings.get());
+    const mediaMs = project.durationSec ? Math.round(project.durationSec * 1000) : null;
+    const timed = fixTiming(cues, rules, mediaMs);
+    const body = format === 'srt' ? toSrt(timed, rules, kind) : toVtt(timed, rules, kind);
+    return reply
+      .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file)}`)
+      .type('text/plain; charset=utf-8')
+      .send(body);
+  });
+
+  // --- Editor de legendas ---
+
+  const batchSchema = z.object({
+    action: z.enum(['split', 'merge', 'delete', 'duplicate', 'insert', 'shift', 'replace']),
+    segmentId: z.string().optional(),
+    atMs: z.number().int().optional(),
+    afterIdx: z.number().int().optional(),
+    offsetMs: z.number().int().optional(),
+    fromSegment: z.boolean().optional(),
+    find: z.string().max(500).optional(),
+    replace: z.string().max(2000).optional(),
+    field: z.enum(['sourceText', 'translatedText']).optional(),
+    caseSensitive: z.boolean().optional(),
+    wholeWord: z.boolean().optional(),
+  });
+
+  app.post('/api/projects/:id/segments/batch', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const body = batchSchema.parse(req.body ?? {});
+    let cues = projectCues(db, id);
+    let changed = cues.length;
+    try {
+    switch (body.action) {
+      case 'split':
+        cues = opSplit(cues, need(body.segmentId, 'segmentId'), body.atMs);
+        break;
+      case 'merge':
+        cues = opMerge(cues, need(body.segmentId, 'segmentId'));
+        break;
+      case 'delete':
+        cues = opDelete(cues, need(body.segmentId, 'segmentId'));
+        break;
+      case 'duplicate':
+        cues = opDuplicate(cues, need(body.segmentId, 'segmentId'));
+        break;
+      case 'insert':
+        cues = opInsert(cues, body.afterIdx ?? -1, body.atMs ?? 0);
+        break;
+      case 'shift':
+        cues = opShift(cues, body.segmentId ?? null, body.offsetMs ?? 0, !!body.fromSegment);
+        break;
+      case 'replace': {
+        const r = opReplaceAll(cues, {
+          find: need(body.find, 'find'), replace: body.replace ?? '',
+          field: body.field ?? 'translatedText',
+          caseSensitive: body.caseSensitive, wholeWord: body.wholeWord,
+        });
+        cues = r.cues;
+        changed = r.changed;
+        break;
+      }
+    }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('não encontrado')) throw notFound('Segmento');
+      throw badRequest(err instanceof Error ? err.message : String(err));
+    }
+    persistCues(db, id, cues);
+    regenerateSubtitleFiles(db, config, settings, id);
+    return { changed, segments: db.segments.listByProject(id) };
+  });
+
+  const styleSchema = z.object({
+    fontFamily: z.string().max(100),
+    fontSize: z.number().min(10).max(200),
+    color: z.string().max(20),
+    bold: z.boolean(),
+    outline: z.boolean(),
+    outlineColor: z.string().max(20),
+    shadow: z.boolean(),
+    background: z.boolean(),
+    bgOpacity: z.number().min(0).max(1),
+    position: z.enum(['bottom', 'top', 'center']),
+  }).partial();
+
+  app.put('/api/projects/:id/style', async (req) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const patch = styleSchema.parse(req.body ?? {});
+    const style: SubtitleStyle = { ...DEFAULT_SUBTITLE_STYLE, ...project.subtitleStyle, ...patch };
+    const updated = db.projects.update(id, { subtitleStyle: style });
+    return { subtitleStyle: updated.subtitleStyle };
+  });
+}
+
+function need<T>(v: T | undefined, name: string): T {
+  if (v === undefined || v === null || v === '') throw badRequest(`Parâmetro ausente: ${name}`);
+  return v;
+}
+
+function projectCues(db: AppContext['db'], projectId: string): EditableCue[] {
+  return db.segments.listByProject(projectId).map((s) => ({ ...s }));
+}
+
+function persistCues(db: AppContext['db'], projectId: string, cues: EditableCue[]) {
+  db.segments.replaceForProject(projectId, cues.map((c) => ({
+    id: c.id, idx: c.idx, startMs: c.startMs, endMs: c.endMs, sourceText: c.sourceText,
+    translatedText: c.translatedText, speaker: c.speaker, confidence: c.confidence,
+    lowConfidence: c.lowConfidence, reviewStatus: c.reviewStatus,
+  })));
+}
+
+/** Regrava SRT/VTT no diretório do projeto após edições. */
+function regenerateSubtitleFiles(db: AppContext['db'], config: AppContext['config'], settings: AppContext['settings'], projectId: string) {
+  const project = db.projects.get(projectId);
+  if (!project) return;
+  const segments = db.segments.listByProject(projectId);
+  if (!segments.length) return;
+  const rules = subtitleRules(settings.get());
+  const cues = segments.map((s: Segment) => ({
+    startMs: s.startMs, endMs: s.endMs, sourceText: s.sourceText,
+    translatedText: s.translatedText, confidence: s.confidence, lowConfidence: s.lowConfidence, speaker: s.speaker,
+  }));
+  const timed = fixTiming(cues, rules, project.durationSec ? Math.round(project.durationSec * 1000) : null);
+  const dir = safeJoin(config.paths.projects, projectId);
+  const hasT = timed.some((c) => c.translatedText);
+  if (hasT) {
+    fs.writeFileSync(path.join(dir, `${project.name}.${project.targetLanguage}.srt`), toSrt(timed, rules, 'translated'));
+    fs.writeFileSync(path.join(dir, `${project.name}.${project.targetLanguage}.vtt`), toVtt(timed, rules, 'translated'));
+  }
+  const srcLang = project.detectedLanguage ?? project.sourceLanguage;
+  fs.writeFileSync(path.join(dir, `${project.name}.${srcLang}.srt`), toSrt(timed, rules, 'original'));
+}

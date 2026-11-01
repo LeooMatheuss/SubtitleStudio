@@ -1,0 +1,321 @@
+<div align="center">
+
+# Subtitle Studio
+
+**Transcrição, tradução e legendagem automática de vídeos — 100% local.**
+
+Importe vídeos em inglês (ou outros idiomas), gere transcrições sincronizadas com IA,
+traduza para português brasileiro e revise tudo em um editor visual, sem enviar
+nenhum arquivo para a nuvem.
+
+![Node](https://img.shields.io/badge/Node.js-22-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)
+![Status](https://img.shields.io/badge/status-Fase%202-blue)
+
+</div>
+
+---
+
+## Sumário
+
+- [Visão geral](#visão-geral)
+- [Funcionalidades](#funcionalidades)
+- [Arquitetura](#arquitetura)
+- [Requisitos](#requisitos)
+- [Instalação](#instalação)
+- [Uso](#uso)
+- [Configuração](#configuração)
+- [API REST](#api-rest)
+- [Testes](#testes)
+- [Segurança e privacidade](#segurança-e-privacidade)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Roadmap](#roadmap)
+- [Licenças dos modelos](#licenças-dos-modelos)
+
+---
+
+## Visão geral
+
+O Subtitle Studio é um estúdio pessoal de legendagem que roda inteiramente no
+computador do usuário. O fluxo completo é feito pela interface gráfica, sem
+necessidade de terminal ou conhecimento de parâmetros de IA:
+
+```
+Importar → Extrair áudio → Detectar idioma → Transcrever → Traduzir (PT-BR)
+        → Sincronizar → Revisar no editor → Exportar SRT / VTT
+```
+
+Após a instalação dos modelos, **nenhuma conexão com a internet é necessária**.
+A arquitetura foi desenhada com camadas desacopladas (persistência, provedores de
+IA e armazenamento) para permitir uma futura evolução para SaaS.
+
+## Funcionalidades
+
+### Importação e processamento
+- Vídeos **MP4, MKV, MOV, AVI, WEBM, M4V** e áudios **MP3, WAV, M4A, AAC, FLAC, OGG**
+- Arrastar e soltar, seleção múltipla, até **100 arquivos por lote**
+- Upload em streaming (o arquivo nunca é carregado inteiro na memória)
+- Validação do conteúdo real via ffprobe, detecção de duplicados por hash SHA-256
+- Fila persistente com **retomada automática** após fechamento inesperado
+- Pausar, retomar, cancelar e reprocessar; uma falha nunca interrompe o lote
+
+### Transcrição — Faster-Whisper
+- Modelos `tiny`, `base`, `small`, `medium` e `large-v3`, com recomendação automática conforme o hardware
+- CPU com quantização **INT8** (GPU não obrigatória) ou CUDA quando disponível
+- Detecção automática de idioma, **VAD** para silêncios, timestamps por palavra
+- Indicador de confiança por segmento e remoção de repetições
+
+### Tradução contextual
+- **NLLB-200** offline (padrão) ou **Ollama** (LLM local), por meio de provedores intercambiáveis
+- Tradução por **frases completas** com redistribuição proporcional nos segmentos, preservando os timestamps originais
+- Tradução ignorada automaticamente quando o idioma de origem já é o de destino
+
+### Sincronização
+- Limites configuráveis de linhas, caracteres por linha, duração mínima/máxima, intervalo e velocidade de leitura (CPS)
+- Sem sobreposição de legendas; o início acompanha sempre a fala
+
+### Editor visual
+- **Player** com play/pause, volume, velocidade, avanço/retrocesso e seek por HTTP Range
+- **Overlay de legenda ao vivo**, sincronizado com o vídeo (PT-BR ou original)
+- **Linha do tempo** com zoom: mover blocos e ajustar início/fim arrastando
+- Editar texto e tempos, **dividir, unir, duplicar, excluir e inserir** legendas
+- **Buscar e substituir** em lote
+- **Estilo por projeto**: fonte, tamanho, cor, negrito, contorno, sombra, fundo, opacidade e posição, com presets (Clássico, Cinematográfico, Minimalista, YouTube, Shorts/Reels, Destaque)
+- Salvamento automático e atalhos de teclado
+
+### Histórico de projetos
+- Todos os projetos ficam salvos (vídeo, transcrição, tradução e estilo) até serem excluídos
+- Busca, filtros por status, exclusão individual e **limpeza da lista**, preservando projetos em processamento
+
+### Exportação
+- **SRT** e **VTT** traduzidos e na língua original, nomeados a partir do vídeo (`video.pt-BR.srt`)
+- Arquivos sempre gerados a partir do estado atual do editor
+
+## Arquitetura
+
+```
+┌──────────────────────┐   HTTP (localhost)   ┌───────────────────────────┐
+│  Frontend            │ ───────────────────▶ │  Backend (Fastify)        │
+│  React + Vite +      │                      │  REST API · fila · SQLite │
+│  Tailwind            │ ◀─────────────────── │  validação · legendas     │
+└──────────────────────┘                      └──────┬──────────────┬─────┘
+                                                     │ spawn        │ spawn
+                                          stdin/stdout JSONL        │
+                                                     ▼              ▼
+                                       ┌──────────────────────┐ ┌────────┐
+                                       │ Worker Python        │ │ FFmpeg │
+                                       │ Faster-Whisper       │ │ ffprobe│
+                                       │ NLLB (CTranslate2)   │ └────────┘
+                                       └──────────────────────┘
+```
+
+| Camada | Tecnologia |
+|---|---|
+| Interface | React 19, TypeScript, Vite, Tailwind CSS 4, React Router, Lucide |
+| API | Node.js 22, TypeScript, Fastify 5, Zod |
+| Persistência | SQLite (better-sqlite3) atrás de interfaces de repositório |
+| IA | Python, Faster-Whisper, CTranslate2, SentencePiece, NLLB-200 |
+| Mídia | FFmpeg / FFprobe |
+
+As decisões de arquitetura estão documentadas em [`docs/adr/`](docs/adr):
+
+| ADR | Tema |
+|---|---|
+| [0001](docs/adr/0001-worker-python-subprocess.md) | Worker de IA como subprocesso com protocolo JSON Lines |
+| [0002](docs/adr/0002-sincronizacao-e-traducao-contextual.md) | Segmentação por palavras e tradução por frases |
+| [0003](docs/adr/0003-modelos-e-licenca.md) | Modelos padrão e licenciamento |
+| [0004](docs/adr/0004-persistencia-e-fila.md) | Persistência, fila e retomada |
+
+## Requisitos
+
+| Componente | Versão |
+|---|---|
+| Sistema | Ubuntu 22.04+ (outras distribuições Linux devem funcionar) |
+| Node.js | 20.11 ou superior |
+| Python | 3.10 ou superior, com `venv` |
+| FFmpeg | 5 ou superior, com libass |
+| Disco | ~1,2 GB para os modelos padrão |
+| GPU | Opcional (CUDA) |
+
+```bash
+sudo apt update
+sudo apt install -y nodejs npm python3 python3-venv ffmpeg
+```
+
+## Instalação
+
+```bash
+git clone <url-do-repositorio> subtitle-studio
+cd subtitle-studio
+./scripts/install.sh
+```
+
+O script verifica as dependências, cria o `.env`, instala os pacotes Node.js,
+cria o ambiente virtual Python e compila a aplicação.
+
+Em seguida, baixe os modelos pela tela **Modelos de IA** ou pelo terminal:
+
+```bash
+cd workers/transcription
+echo '{"task":"download_model","params":{"kind":"whisper","id":"small"}}' | .venv/bin/python main.py
+echo '{"task":"download_model","params":{"kind":"translation","id":"nllb-200-distilled-600M"}}' | .venv/bin/python main.py
+```
+
+Para verificar o ambiente a qualquer momento:
+
+```bash
+./scripts/doctor.sh
+```
+
+## Uso
+
+```bash
+./scripts/start.sh
+```
+
+Acesse **http://localhost:3000**.
+
+1. Arraste vídeos para o **Dashboard** ou use **Novo projeto**
+2. Escolha o idioma de origem (ou detecção automática), o modelo e o motor de tradução
+3. Acompanhe o progresso na **Fila de processamento**
+4. Abra o projeto em **Meus projetos** para revisar no editor
+5. Baixe as legendas `.srt` / `.vtt`
+
+### Atalhos do editor
+
+| Tecla | Ação |
+|---|---|
+| `Espaço` | Reproduzir / pausar |
+| `←` / `→` | Voltar / avançar 5 s (`Shift`: 1 s) |
+| `↑` / `↓` ou `K` / `J` | Legenda anterior / próxima |
+| `Ctrl` + `S` | Salvar (o salvamento já é automático) |
+
+### Modo desenvolvimento
+
+```bash
+./scripts/dev.sh
+```
+
+Backend com recarga automática na porta 3000 e frontend Vite em
+`http://localhost:5173`, com proxy para a API.
+
+## Configuração
+
+As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.example)):
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Interface de rede do servidor |
+| `PORT` | `3000` | Porta HTTP |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Hosts aceitos (proteção contra DNS rebinding) |
+| `STORAGE_DIR` | `./storage` | Projetos, temporários, exportações e banco |
+| `MODELS_DIR` | `STORAGE_DIR/models` | Diretório dos modelos de IA |
+| `MAX_UPLOAD_MB` | `10240` | Tamanho máximo por arquivo |
+| `MAX_BATCH_FILES` | `100` | Arquivos por lote |
+| `PYTHON_BIN` | `./workers/transcription/.venv/bin/python` | Interpretador do worker |
+| `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Binários de mídia |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Endpoint do Ollama (opcional) |
+
+As preferências de transcrição, tradução, legendas e desempenho são ajustadas
+na tela **Configurações** e persistidas no banco.
+
+## API REST
+
+Todas as rotas ficam sob `/api` e aceitam somente conexões locais.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| `GET` | `/health` | Status do servidor |
+| `POST` | `/uploads` | Importação multipart (um ou vários arquivos) |
+| `GET` | `/projects` | Lista com busca, filtro de status e paginação |
+| `GET` | `/projects/:id` | Projeto, segmentos e legendas disponíveis |
+| `DELETE` | `/projects/:id` | Exclui um projeto e seus arquivos |
+| `DELETE` | `/projects` | Exclusão em lote (`ids` ou `status`) |
+| `POST` | `/projects/:id/process` | Enfileira o processamento |
+| `POST` | `/projects/:id/cancel` | Cancela o processamento |
+| `GET` | `/projects/:id/media` | Streaming da mídia com suporte a Range |
+| `GET` | `/projects/:id/subtitles/:arquivo` | Download de SRT/VTT |
+| `PATCH` | `/segments/:id` | Edita texto, tempos ou status de revisão |
+| `POST` | `/projects/:id/segments/batch` | Dividir, unir, duplicar, excluir, inserir, deslocar e substituir |
+| `PUT` | `/projects/:id/style` | Atualiza o estilo da legenda |
+| `GET` | `/queue` · `POST` `/queue/pause` · `/queue/resume` | Controle da fila |
+| `GET` / `PATCH` | `/settings` | Configurações da aplicação |
+| `GET` | `/models` · `POST` `/models/download` | Modelos de IA |
+| `GET` | `/system/info` | Diagnóstico de hardware e dependências |
+
+## Testes
+
+```bash
+npm test                    # testes unitários do backend (Vitest)
+npm run test:integration    # E2E real: upload → transcrição → tradução → SRT → edição
+npm run typecheck           # verificação de tipos (backend e frontend)
+workers/transcription/.venv/bin/python -m pytest workers/transcription/tests
+```
+
+O teste de integração executa o pipeline real (FFmpeg, Faster-Whisper e NLLB)
+sobre um clipe curto em inglês e valida a detecção de idioma, a tradução, a
+ausência de sobreposição nos timestamps, o streaming por Range, as operações de
+edição e a persistência do estilo. Requer os modelos `small` e
+`nllb-200-distilled-600M` instalados.
+
+## Segurança e privacidade
+
+- Servidor vinculado a `127.0.0.1`, com validação do cabeçalho `Host`
+- Validação de extensão **e** do conteúdo real dos arquivos
+- Proteção contra path traversal; nomes internos gerados por UUID
+- FFmpeg e worker executados via `spawn` com argumentos fixos, sem shell
+- Arquivos originais nunca são modificados; o upload cria uma cópia isolada
+- Nenhum vídeo, áudio ou transcrição é enviado para serviços externos
+- Logs técnicos separados das mensagens exibidas ao usuário
+
+## Estrutura do projeto
+
+```
+subtitle-studio/
+├── apps/
+│   ├── backend/            API REST (Fastify + TypeScript)
+│   │   ├── src/
+│   │   │   ├── config/     variáveis de ambiente
+│   │   │   ├── database/   SQLite, migrações e repositórios
+│   │   │   ├── modules/    uploads, projects, queue, media, subtitles,
+│   │   │   │               transcription, translation, settings, system
+│   │   │   ├── services/   execução segura de processos
+│   │   │   └── utils/      caminhos seguros e erros
+│   │   └── tests/          unitários e integração
+│   └── frontend/           interface (React + Vite + Tailwind)
+│       └── src/
+│           ├── components/ player, editor, timeline e componentes comuns
+│           ├── pages/      dashboard, importação, fila, projetos, editor,
+│           │               modelos e configurações
+│           └── services/   cliente da API
+├── workers/transcription/  worker Python (Faster-Whisper + NLLB)
+├── storage/                projetos, temporários, exportações, modelos, banco
+├── scripts/                install, start, dev e doctor
+├── docs/adr/               decisões de arquitetura
+└── tests/fixtures/         mídia de teste
+```
+
+## Roadmap
+
+| Fase | Escopo | Status |
+|---|---|---|
+| 1 | MVP: importação, transcrição, tradução, SRT/VTT | ✅ Concluída |
+| 2 | Editor visual: player, timeline, edição e estilo | ✅ Concluída |
+| 3 | Exportação de vídeo com legenda incorporada e faixa selecionável (MP4/MKV) | Planejada |
+| 4 | Processamento em lote avançado, controle de recursos e exportação em lote | Planejada |
+| 5 | Glossário personalizado, diagnóstico ampliado e preparação para SaaS | Planejada |
+
+## Licenças dos modelos
+
+| Modelo | Licença | Observação |
+|---|---|---|
+| Whisper / Faster-Whisper | MIT | Uso livre |
+| NLLB-200 | CC-BY-NC 4.0 | Somente uso **não comercial** |
+
+Para uso comercial ou na futura versão SaaS, o provedor NLLB deve ser substituído
+por um modelo de licença permissiva (por exemplo, M2M100 ou MADLAD-400) ou por um
+provedor externo, usando a interface `TranslationProvider`. Detalhes em
+[ADR 0003](docs/adr/0003-modelos-e-licenca.md).

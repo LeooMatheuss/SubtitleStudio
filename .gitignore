@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+storage/**
+!storage/**/
+!storage/**/.gitkeep
+tests/fixtures/*.mp4
+tests/fixtures/*.flac
+logs/

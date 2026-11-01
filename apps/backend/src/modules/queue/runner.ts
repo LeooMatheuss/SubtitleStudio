@@ -1,0 +1,282 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { FastifyBaseLogger } from 'fastify';
+import type { AppConfig } from '../../config/env.js';
+import type { AppDatabase } from '../../database/index.js';
+import type { Job, Project, ProjectStatus } from '../../database/types.js';
+import { errorMessage } from '../../utils/errors.js';
+import { newId } from '../../utils/paths.js';
+import { extractAudio } from '../media/ffmpeg.js';
+import { buildSourceCues } from '../subtitles/segmenter.js';
+import { fixTiming, cueTextForExport } from '../subtitles/layout.js';
+import { toSrt } from '../subtitles/srt.js';
+import { toVtt } from '../subtitles/vtt.js';
+import type { Cue, SubtitleRules, TranscriptSegment } from '../subtitles/types.js';
+import { WorkerClient } from '../transcription/client.js';
+import { NllbTranslationProvider } from '../translation/nllb.js';
+import { OllamaTranslationProvider } from '../translation/ollama.js';
+import type { TranslationProvider } from '../translation/provider.js';
+import type { SettingsService } from '../settings/service.js';
+import { subtitleRules } from '../settings/schema.js';
+import type { TranscribeResult } from '../transcription/client.js';
+
+const POLL_MS = 1500;
+const MAX_ATTEMPTS = 2;
+
+export interface ProcessOptions {
+  sourceLanguage?: string;
+  model?: string;
+  provider?: string;
+  targetLanguage?: string;
+}
+
+export class QueueRunner {
+  private running = new Map<string, AbortController>();
+  private paused = false;
+  private stopped = false;
+  private readonly worker: WorkerClient;
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly db: AppDatabase,
+    private readonly settings: SettingsService,
+    private readonly log: FastifyBaseLogger,
+  ) {
+    this.worker = new WorkerClient(config, log);
+  }
+
+  getWorker(): WorkerClient {
+    return this.worker;
+  }
+
+  start() {
+    const recovered = this.db.jobs.requeueInterrupted();
+    if (recovered > 0) this.log.warn({ recovered }, 'jobs interrompidos reenfileirados');
+    // Projetos que estavam em etapa ativa voltam para a fila visualmente.
+    for (const p of this.db.projects.list({ status: ['preparing_audio', 'transcribing', 'translating', 'syncing'] }).items) {
+      this.db.projects.update(p.id, { status: 'queued', stageMessage: 'Retomado após reinício', progress: 0 });
+    }
+    void this.loop();
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const [, ac] of this.running) ac.abort();
+  }
+
+  isPaused() {
+    return this.paused;
+  }
+
+  setPaused(v: boolean) {
+    this.paused = v;
+  }
+
+  runningCount() {
+    return this.running.size;
+  }
+
+  /** Enfileira um projeto. Retorna false se já houver job ativo. */
+  enqueue(projectId: string, options: ProcessOptions): Job | null {
+    if (this.db.jobs.activeForProject(projectId)) return null;
+    const job = this.db.jobs.create({ id: newId(), projectId, type: 'process', options: options as Record<string, unknown> });
+    this.db.projects.update(projectId, {
+      status: 'queued', error: null, progress: 0, stageMessage: 'Na fila de processamento',
+      processingStartedAt: null, processingFinishedAt: null,
+    });
+    return job;
+  }
+
+  cancelProject(projectId: string): boolean {
+    const job = this.db.jobs.activeForProject(projectId);
+    if (!job) return false;
+    if (job.status === 'queued') {
+      this.db.jobs.update(job.id, { status: 'cancelled', finishedAt: new Date().toISOString() });
+      this.db.projects.update(projectId, { status: 'cancelled', stageMessage: 'Cancelado na fila' });
+      return true;
+    }
+    this.running.get(job.id)?.abort();
+    return true;
+  }
+
+  private async loop() {
+    while (!this.stopped) {
+      try {
+        await this.tick();
+      } catch (err) {
+        this.log.error({ err }, 'erro no loop da fila');
+      }
+      await delay(POLL_MS);
+    }
+  }
+
+  private async tick() {
+    const settings = this.settings.get();
+    if (this.paused || this.running.size >= settings.performance.concurrency) return;
+    const job = this.db.jobs.nextQueued();
+    if (!job) return;
+    const ac = new AbortController();
+    this.running.set(job.id, ac);
+    void this.execute(job, ac.signal)
+      .finally(() => this.running.delete(job.id));
+  }
+
+  private async execute(job: Job, signal: AbortSignal) {
+    const startedAt = new Date().toISOString();
+    this.db.jobs.update(job.id, { status: 'running', startedAt, attempts: job.attempts + 1 });
+    const project = this.db.projects.get(job.projectId);
+    if (!project) {
+      this.db.jobs.update(job.id, { status: 'failed', error: 'projeto removido', finishedAt: new Date().toISOString() });
+      return;
+    }
+    try {
+      await this.pipeline(project, job, signal);
+      const finishedAt = new Date().toISOString();
+      this.db.jobs.update(job.id, { status: 'completed', finishedAt });
+      this.db.projects.update(project.id, {
+        status: 'awaiting_review', progress: 1, stageMessage: 'Legendas prontas para revisão',
+        processingFinishedAt: finishedAt, error: null,
+      });
+    } catch (err) {
+      const cancelled = err instanceof Error && err.name === 'AbortError';
+      const finishedAt = new Date().toISOString();
+      const retry = !cancelled && job.attempts + 1 < MAX_ATTEMPTS;
+      this.db.jobs.update(job.id, {
+        status: cancelled ? 'cancelled' : retry ? 'queued' : 'failed',
+        error: errorMessage(err).slice(0, 500), finishedAt, startedAt: retry ? null : startedAt,
+      });
+      this.db.projects.update(project.id, {
+        status: cancelled ? 'cancelled' : retry ? 'queued' : 'failed',
+        stageMessage: cancelled ? 'Processamento cancelado' : retry ? 'Tentando novamente' : 'Falha no processamento',
+        error: cancelled ? null : errorMessage(err).slice(0, 500),
+        processingFinishedAt: finishedAt,
+      });
+      if (!cancelled) this.log.error({ err, project: project.id }, 'pipeline falhou');
+    }
+  }
+
+  private setStage(project: Project, status: ProjectStatus, progress: number, message: string) {
+    this.db.projects.update(project.id, { status, progress, stageMessage: message });
+  }
+
+  private async pipeline(project: Project, job: Job, signal: AbortSignal) {
+    const settings = this.settings.get();
+    const opts = job.options as ProcessOptions;
+    const rules = subtitleRules(settings);
+    const dir = path.join(this.config.paths.projects, project.id);
+    const mediaPath = path.join(dir, project.storedFilename);
+    const audioPath = path.join(dir, 'audio.wav');
+    const transcriptPath = path.join(dir, 'transcript.json');
+    const targetLanguage = opts.targetLanguage ?? project.targetLanguage;
+
+    this.db.projects.update(project.id, { processingStartedAt: new Date().toISOString() });
+
+    // 1) Áudio
+    if (!fs.existsSync(audioPath)) {
+      this.setStage(project, 'preparing_audio', 0.01, 'Extraindo áudio');
+      await extractAudio(this.config.ffmpegBin, mediaPath, audioPath, project.durationSec,
+        (f) => this.setStage(project, 'preparing_audio', 0.01 + f * 0.04, 'Extraindo áudio'), signal, this.log);
+    }
+    this.throwIfAborted(signal);
+
+    // 2) Transcrição
+    let result: TranscribeResult;
+    if (fs.existsSync(transcriptPath)) {
+      result = JSON.parse(fs.readFileSync(transcriptPath, 'utf8'));
+    } else {
+      this.setStage(project, 'transcribing', 0.05, 'Transcrevendo');
+      const model = opts.model ?? project.transcriptionModel ?? settings.transcription.model;
+      const language = opts.sourceLanguage ?? project.sourceLanguage;
+      result = await this.worker.transcribe({
+        audio_path: audioPath, model, language,
+        device: settings.transcription.device,
+        compute_type: settings.transcription.computeType,
+        threads: settings.transcription.threads,
+        beam_size: settings.transcription.beamSize,
+        vad: settings.transcription.vad,
+      }, signal, (f, m) => this.setStage(project, 'transcribing', 0.05 + f * 0.6, m || 'Transcrevendo'));
+      fs.writeFileSync(transcriptPath, JSON.stringify(result));
+    }
+    const sourceLanguage = project.sourceLanguage === 'auto' ? result.language : project.sourceLanguage;
+    this.db.projects.update(project.id, {
+      detectedLanguage: result.language,
+      languageProbability: result.language_probability,
+      durationSec: result.duration || project.durationSec,
+      transcriptionModel: result.model,
+    });
+    this.throwIfAborted(signal);
+
+    // 3) Cues de origem
+    const cues = buildSourceCues(result.segments as TranscriptSegment[], rules);
+    if (!cues.length) {
+      throw new Error('Nenhuma fala detectada no áudio');
+    }
+
+    // 4) Tradução
+    const isSameLanguage = (a: string, b: string) => a.split('-')[0] === b.split('-')[0];
+    if (isSameLanguage(sourceLanguage, targetLanguage)) {
+      cues.forEach((c) => { c.translatedText = ''; });
+      this.db.projects.update(project.id, { translationProvider: 'none', targetLanguage });
+      this.setStage(project, 'translating', 0.7, 'Idioma de origem igual ao destino — tradução ignorada');
+    } else {
+      this.setStage(project, 'translating', 0.65, 'Traduzindo');
+      const provider = this.resolveProvider(opts.provider ?? project.translationProvider ?? settings.translation.provider, settings);
+      this.db.projects.update(project.id, { translationProvider: provider.id, targetLanguage });
+      await provider.translateCues(cues, sourceLanguage, targetLanguage, {
+        signal,
+        onProgress: (f, m) => this.setStage(project, 'translating', 0.65 + f * 0.25, m || 'Traduzindo'),
+      });
+    }
+    this.throwIfAborted(signal);
+
+    // 5) Sincronização e gravação
+    this.setStage(project, 'syncing', 0.92, 'Sincronizando legendas');
+    const mediaMs = project.durationSec ? Math.round(project.durationSec * 1000) : (result.duration ? Math.round(result.duration * 1000) : null);
+    const timed = fixTiming(cues, rules, mediaMs);
+    this.persistSegments(project.id, timed);
+    this.writeSubtitleFiles(dir, project, timed, rules, sourceLanguage, targetLanguage);
+    if (settings.general.autoCleanupAudio) {
+      fs.rm(audioPath, { force: true }, () => {});
+    }
+    this.setStage(project, 'syncing', 0.98, 'Finalizando');
+  }
+
+  private resolveProvider(id: string, settings: ReturnType<SettingsService['get']>): TranslationProvider {
+    if (id === 'ollama') {
+      return new OllamaTranslationProvider(this.config.ollamaUrl, settings.translation.ollamaModel);
+    }
+    return new NllbTranslationProvider(this.worker);
+  }
+
+  private persistSegments(projectId: string, cues: Cue[]) {
+    this.db.segments.replaceForProject(projectId, cues.map((c, i) => ({
+      id: newId(), idx: i, startMs: c.startMs, endMs: c.endMs,
+      sourceText: c.sourceText, translatedText: c.translatedText,
+      speaker: c.speaker ?? null, confidence: c.confidence, lowConfidence: c.lowConfidence,
+      reviewStatus: 'pending' as const,
+    })));
+  }
+
+  private writeSubtitleFiles(dir: string, project: Project, cues: Cue[], rules: SubtitleRules, sourceLanguage: string, targetLanguage: string) {
+    const base = project.name;
+    const hasTranslation = cues.some((c) => c.translatedText);
+    if (hasTranslation) {
+      fs.writeFileSync(path.join(dir, `${base}.${targetLanguage}.srt`), toSrt(cues, rules, 'translated'));
+      fs.writeFileSync(path.join(dir, `${base}.${targetLanguage}.vtt`), toVtt(cues, rules, 'translated'));
+    } else {
+      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.srt`), toSrt(cues, rules, 'original'));
+      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.vtt`), toVtt(cues, rules, 'original'));
+    }
+    // Também gera a legenda na língua original quando houver tradução.
+    if (hasTranslation) {
+      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.srt`), toSrt(cues, rules, 'original'));
+    }
+  }
+
+  private throwIfAborted(signal: AbortSignal) {
+    if (signal.aborted) throw new DOMException('cancelado', 'AbortError');
+  }
+}
+
+export { cueTextForExport };
