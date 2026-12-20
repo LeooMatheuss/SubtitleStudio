@@ -16,6 +16,7 @@ import { WorkerClient } from '../transcription/client.js';
 import { saveProjectOutput } from '../export/output.js';
 import { writeProjectSubtitles } from '../export/subtitle-files.js';
 import { NllbTranslationProvider } from '../translation/nllb.js';
+import { NONCOMMERCIAL_DISABLED_MESSAGE } from '../translation/policy.js';
 import { OllamaTranslationProvider } from '../translation/ollama.js';
 import type { TranslationProvider } from '../translation/provider.js';
 import type { SettingsService } from '../settings/service.js';
@@ -316,10 +317,16 @@ export class QueueRunner {
     this.setStage(project, 'syncing', 0.98, 'Finalizando');
   }
 
+  /**
+   * Provedor explícito do pedido/projeto; valores desconhecidos (ex.: 'none', gravado quando a
+   * origem é igual ao destino) usam o das configurações — antes caíam no NLLB em silêncio.
+   */
   private resolveProvider(id: string, settings: ReturnType<SettingsService['get']>): TranslationProvider {
-    if (id === 'ollama') {
+    const chosen = id === 'ollama' || id === 'nllb' ? id : settings.translation.provider;
+    if (chosen === 'ollama') {
       return new OllamaTranslationProvider(this.config.ollamaUrl, settings.translation.ollamaModel, this.config.ollamaTimeoutMs);
     }
+    if (!this.config.allowNonCommercialModels) throw new Error(NONCOMMERCIAL_DISABLED_MESSAGE);
     return new NllbTranslationProvider(this.worker);
   }
 

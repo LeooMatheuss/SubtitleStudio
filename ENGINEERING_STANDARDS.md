@@ -140,9 +140,11 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 
 | Tema | Regra |
 |---|---|
-| Rede | O servidor **DEVE** escutar em `127.0.0.1` por padrão. Expor em outra interface exige autenticação aprovada (não existe hoje) |
+| Rede | O servidor **DEVE** escutar em `127.0.0.1` por padrão. Com `HOST` fora de loopback, `assertSafeBinding` impede a inicialização sem `APP_PASSWORD` — **NÃO DEVE** ser removido. Exposição na internet só atrás de proxy HTTPS com `COOKIE_SECURE=true` |
 | Host / DNS rebinding | O hook `onRequest` de `server.ts` recusa `Host` ausente ou fora de `ALLOWED_HOSTS` (403) e **NÃO DEVE** ser removido ou enfraquecido |
-| Autenticação / autorização / sessões / tokens | Não existem. Qualquer exposição além de loopback, multiusuário ou SaaS **DEVE** começar por um item aprovado de autenticação; nunca implementar autenticação ad hoc em uma rota |
+| Autenticação / sessões | Senha única opcional (`modules/auth`, ADR 0006): hook `onRequest` global protege todo `/api/*` exceto a lista `PUBLIC_API` (`health` e `auth/*`); cookie assinado `HttpOnly`/`SameSite=Strict`. Rotas novas ficam protegidas por padrão; **NUNCA** adicionar rota à `PUBLIC_API` sem justificativa e teste, nem implementar autenticação ad hoc em uma rota. Contas individuais e autorização por recurso **não existem** (AUTH-002) |
+| Cabeçalhos HTTP | `SECURITY_HEADERS` (`server.ts`) em toda resposta: CSP só `'self'`, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`. O frontend **NÃO DEVE** depender de scripts inline nem de recursos externos (CDN, fontes remotas) |
+| Licenças de modelos | Padrões **DEVEM** ter licença que permita uso comercial. Modelos não comerciais só como opção explícita, bloqueáveis por `ALLOW_NONCOMMERCIAL_MODELS` (`translation/policy.ts`) |
 | CSRF / Origin | Métodos que alteram estado (`POST`, `PATCH`, `PUT`, `DELETE`) com `Origin` cujo host não está em `ALLOWED_HOSTS` (inclusive `null`) **DEVEM** ser recusados (403, `isAllowedOrigin`). Ausência de `Origin` é aceita (clientes não-navegador). Novas rotas **NÃO DEVEM** usar métodos `GET` para ações com efeito colateral |
 | Validação e sanitização | §4.5. Nomes exibíveis via `sanitizeDisplayName`; extensões via `safeExtension`; internamente arquivos usam UUID e nomes fixos (`source.<ext>`) |
 | Caminhos | Todo caminho derivado de entrada ou de dado persistido **DEVE** passar por `safeJoin(base, ...)`. `path.join` com dado não confiável é proibido |

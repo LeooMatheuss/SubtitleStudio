@@ -28,6 +28,7 @@ nenhum arquivo para a nuvem.
 - [Arquitetura](#arquitetura)
 - [Requisitos](#requisitos)
 - [Instalação](#instalação)
+- [Docker](#docker)
 - [Uso](#uso)
 - [Configuração](#configuração)
 - [API REST](#api-rest)
@@ -73,7 +74,8 @@ IA e armazenamento) para permitir uma futura evolução para SaaS.
 - Indicador de confiança por segmento e remoção de repetições
 
 ### Tradução contextual
-- **NLLB-200** offline (padrão) ou **Ollama** (LLM local), por meio de provedores intercambiáveis
+- **Ollama** (LLM local, padrão `qwen2.5:7b`, Apache 2.0) ou **NLLB-200** offline (só uso não comercial), por meio de provedores intercambiáveis
+- Aviso na interface quando o Ollama não responde ou o modelo ainda não foi baixado
 - Tradução por **frases completas** com redistribuição proporcional nos segmentos, preservando os timestamps originais
 - Tradução ignorada automaticamente quando o idioma de origem já é o de destino
 
@@ -136,6 +138,7 @@ As decisões de arquitetura estão documentadas em [`docs/adr/`](docs/adr):
 | [0003](docs/adr/0003-modelos-e-licenca.md) | Modelos padrão e licenciamento |
 | [0004](docs/adr/0004-persistencia-e-fila.md) | Persistência, fila e retomada |
 | [0005](docs/adr/0005-saida-de-video.md) | Vídeo legendado (burn-in) em "Meus Projetos" |
+| [0006](docs/adr/0006-acesso-e-licenca-para-servico.md) | Login por senha única, falha fechada, tradutor padrão com licença comercial e Docker |
 
 ## Requisitos
 
@@ -177,6 +180,33 @@ Para verificar o ambiente a qualquer momento:
 ```bash
 ./scripts/doctor.sh
 ```
+
+## Docker
+
+Imagem única (API + interface + worker Python + FFmpeg). A porta é publicada só em
+`127.0.0.1`, e o login é obrigatório no contêiner.
+
+```bash
+cp .env.example .env          # defina APP_PASSWORD (12+ caracteres)
+mkdir -p "Meus Projetos"      # pasta dos vídeos legendados, montada no contêiner
+docker compose up -d --build  # http://localhost:3000
+```
+
+Com o Ollama também em contêiner (perfil `ollama`):
+
+```bash
+docker compose --profile ollama up -d --build
+docker compose exec ollama ollama pull qwen2.5:7b
+```
+
+Para usar o Ollama já instalado no host, defina `DOCKER_OLLAMA_URL=http://host.docker.internal:11434`
+(o Ollama do host precisa escutar em uma interface acessível pelo Docker).
+
+- Volume `storage`: banco, projetos, modelos de IA e segredo de sessão. Baixe os modelos
+  Whisper pela tela **Modelos de IA** na primeira execução.
+- `./Meus Projetos` → `/data/output`: vídeos legendados, visíveis no host. `APP_UID`
+  (padrão 1000) deve ser o UID do seu usuário.
+- O contêiner roda sem root, sem capabilities e com `no-new-privileges`.
 
 ## Uso
 
@@ -228,6 +258,11 @@ As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.examp
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Binários de mídia |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Endpoint do Ollama (opcional) |
 | `OLLAMA_TIMEOUT_MS` | `180000` | Tempo máximo de cada chamada ao Ollama |
+| `APP_PASSWORD` | vazio | Senha única de acesso (12+ caracteres). Vazio = login desligado, só permitido com `HOST` local |
+| `SESSION_SECRET` | gerado | Segredo das sessões (32+); se vazio, é gerado em `STORAGE_DIR/.session-secret` (permissão 600) |
+| `SESSION_TTL_HOURS` | `12` | Duração da sessão |
+| `COOKIE_SECURE` | `false` | Marca o cookie como `Secure` (acesso por HTTPS) |
+| `ALLOW_NONCOMMERCIAL_MODELS` | `true` | `false` bloqueia o NLLB-200 (CC-BY-NC) nas configurações, no processamento e no download |
 
 As preferências de transcrição, tradução, legendas e desempenho são ajustadas
 na tela **Configurações** e persistidas no banco.
@@ -238,11 +273,14 @@ Todas as rotas ficam sob `/api` e aceitam somente conexões locais: o cabeçalho
 `Host` precisa estar em `ALLOWED_HOSTS` e, em ações (`POST`, `PATCH`, `PUT`,
 `DELETE`), um cabeçalho `Origin` precisa apontar para um desses hosts. Erros
 seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
-(conflito de estado, ex.: `already_queued`) ou 500 (`internal_error`).
+(conflito de estado, ex.: `already_queued`) ou 500 (`internal_error`). Com
+`APP_PASSWORD`, toda rota exceto `/health` e `/auth/*` exige o cookie de sessão
+(401 `unauthorized`; 429 `too_many_attempts` no login).
 
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/health` | Status do servidor |
+| `GET` | `/auth/status` · `POST` `/auth/login` · `/auth/logout` | Sessão (login por senha única) |
 | `POST` | `/uploads` | Importação multipart (um ou vários arquivos) |
 | `GET` | `/projects` | Lista com busca, filtro de status e paginação |
 | `GET` | `/projects/:id` | Projeto, segmentos e legendas disponíveis |
@@ -258,7 +296,8 @@ seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
 | `POST` | `/projects/:id/segments/batch` | Dividir, unir, duplicar, excluir, inserir, deslocar e substituir |
 | `PUT` | `/projects/:id/style` | Atualiza o estilo da legenda |
 | `GET` | `/queue` · `POST` `/queue/pause` · `/queue/resume` | Controle da fila (`lowMemory` indica jobs retidos por pouca memória) |
-| `GET` / `PATCH` | `/settings` | Configurações da aplicação |
+| `GET` / `PATCH` | `/settings` | Configurações da aplicação (`capabilities.allowNonCommercialModels`) |
+| `GET` | `/translation/status` | Tradutor padrão e se o Ollama responde e tem o modelo |
 | `GET` | `/models` · `POST` `/models/download` | Modelos de IA |
 | `GET` | `/system/info` | Diagnóstico de hardware e dependências (cache de 60 s; `?refresh=1` força) |
 
@@ -310,6 +349,12 @@ backup para `STORAGE_DIR`.
 
 - Servidor vinculado a `127.0.0.1`, com validação dos cabeçalhos `Host` e `Origin`
   (bloqueia DNS rebinding e ações disparadas por outros sites abertos no navegador)
+- Login opcional por senha única (`APP_PASSWORD`): cookie de sessão assinado (HMAC),
+  `HttpOnly` e `SameSite=Strict`; comparação em tempo constante; 5 senhas erradas
+  bloqueiam o IP por 15 min; trocar a senha derruba todas as sessões
+- **Falha fechada:** com `HOST` fora de `127.0.0.1`/`localhost` o servidor não inicia sem senha
+- Cabeçalhos de segurança em todas as respostas (CSP só da própria origem,
+  `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`)
 - Idiomas validados por lista branca antes de virar nome de arquivo
 - Modelos de IA baixados de commits fixos do Hugging Face
 - Validação de extensão **e** do conteúdo real dos arquivos
@@ -318,6 +363,20 @@ backup para `STORAGE_DIR`.
 - Arquivos originais nunca são modificados; o upload cria uma cópia isolada
 - Nenhum vídeo, áudio ou transcrição é enviado para serviços externos
 - Logs técnicos separados das mensagens exibidas ao usuário
+
+### Antes de disponibilizar como serviço
+
+O que já está pronto: login, falha fechada, cabeçalhos, tradutor padrão com licença
+comercial e imagem Docker. O que **ainda falta** (ver [roadmap](TECHNICAL_ROADMAP.md)):
+
+1. **HTTPS:** publique só atrás de um proxy reverso com TLS (Caddy, Nginx, Traefik),
+   com `COOKIE_SECURE=true` e o domínio em `ALLOWED_HOSTS`. Nunca exponha a porta 3000 direto.
+2. **`ALLOW_NONCOMMERCIAL_MODELS=false`** e um modelo do Ollama com licença comercial
+   (confira a licença de cada modelo; `qwen2.5:3b`, por exemplo, não é comercial).
+3. **Contas individuais e isolamento entre clientes:** hoje há uma senha única e todos
+   veem todos os projetos (AUTH-002).
+4. **LGPD:** termos de uso, política de privacidade, retenção e exclusão de mídia (LGPD-001).
+5. **Backups** agendados (`npm run backup`) e monitoramento.
 
 ## Estrutura do projeto
 
@@ -361,12 +420,14 @@ subtitle-studio/
 | Modelo | Licença | Observação |
 |---|---|---|
 | Whisper / Faster-Whisper | MIT | Uso livre |
-| NLLB-200 | CC-BY-NC 4.0 | Somente uso **não comercial** |
+| Qwen 2.5 7B Instruct (`qwen2.5:7b`, padrão do Ollama) | Apache 2.0 | Uso comercial permitido |
+| Qwen 2.5 3B Instruct (`qwen2.5:3b`, padrão anterior) | Qwen Research License | Somente pesquisa / **não comercial** |
+| NLLB-200 | CC-BY-NC 4.0 | Somente uso **não comercial**; bloqueável com `ALLOW_NONCOMMERCIAL_MODELS=false` |
 
-Para uso comercial ou na futura versão SaaS, o provedor NLLB deve ser substituído
-por um modelo de licença permissiva (por exemplo, M2M100 ou MADLAD-400) ou por um
-provedor externo, usando a interface `TranslationProvider`. Detalhes em
-[ADR 0003](docs/adr/0003-modelos-e-licenca.md).
+Desde 2026-12-20 o tradutor padrão é o Ollama com `qwen2.5:7b` (~4,7 GB, precisa de
+~8 GB de RAM livre). O NLLB continua disponível como opção explícita para uso não
+comercial. Detalhes em [ADR 0003](docs/adr/0003-modelos-e-licenca.md) e
+[ADR 0006](docs/adr/0006-acesso-e-licenca-para-servico.md).
 
 ## Documentação técnica
 

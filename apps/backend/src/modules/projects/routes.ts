@@ -9,6 +9,7 @@ import { assertValidId, safeJoin } from '../../utils/paths.js';
 import { launchDetached } from '../../services/process.js';
 import { PROJECT_STATUSES } from '../../database/types.js';
 import { fixTiming } from '../subtitles/layout.js';
+import { assertProviderAllowed } from '../translation/policy.js';
 import { toSrt } from '../subtitles/srt.js';
 import { toVtt } from '../subtitles/vtt.js';
 import { writeProjectSubtitles } from '../export/subtitle-files.js';
@@ -122,6 +123,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     const project = db.projects.get(id);
     if (!project) throw notFound('Projeto');
     const body = processSchema.parse(req.body ?? {});
+    assertProviderAllowed(body.provider, config.allowNonCommercialModels);
     const job = queue().enqueue(id, body);
     if (!job) throw conflict('Este projeto já está na fila ou em processamento', 'already_queued');
     return { job };

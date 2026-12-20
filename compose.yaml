@@ -1,0 +1,52 @@
+# Subtitle Studio com Docker Compose.
+#   1) cp .env.example .env  e defina APP_PASSWORD (12+ caracteres)
+#   2) docker compose up -d --build            → http://localhost:3000
+#   Com Ollama em contêiner: docker compose --profile ollama up -d --build
+#   e depois: docker compose exec ollama ollama pull qwen2.5:7b
+name: subtitle-studio
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        # Mesmo UID do seu usuário no host, para o contêiner conseguir gravar em "Meus Projetos".
+        APP_UID: ${APP_UID:-1000}
+    image: subtitle-studio:local
+    init: true
+    restart: unless-stopped
+    ports:
+      # Só nesta máquina. Para expor na rede, ponha um proxy HTTPS na frente (README → Segurança).
+      - "127.0.0.1:${PORT:-3000}:3000"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Defina APP_PASSWORD no .env (12+ caracteres)}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      ALLOW_NONCOMMERCIAL_MODELS: ${ALLOW_NONCOMMERCIAL_MODELS:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10240}
+      # Ollama do perfil "ollama"; para usar o Ollama instalado no host: http://host.docker.internal:11434
+      OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_TIMEOUT_MS: ${OLLAMA_TIMEOUT_MS:-180000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - storage:/app/storage            # banco, projetos, modelos de IA e segredo de sessão
+      - ./Meus Projetos:/data/output    # vídeos legendados, visíveis no host
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  ollama:
+    image: ollama/ollama:0.40.25
+    profiles: [ollama]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    # Sem porta publicada: só o app acessa, pela rede interna do Compose.
+
+volumes:
+  storage:
+  ollama:

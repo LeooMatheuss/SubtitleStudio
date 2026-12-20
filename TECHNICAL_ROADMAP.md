@@ -14,11 +14,13 @@
 - **Em andamento:** DEVOPS-001 (CI verde no PR LeooMatheuss/SubtitleStudio#2; falta proteger a `main`).
 - **Decidido sem implementação:** DB-001 (§9).
 - **Concluídos na `develop`:** ENG-009 (inclui a correção de um defeito real: Esc no texto da legenda salvava em vez de cancelar) e ENG-010; depois TEST-003 (testes do frontend).
-- **Abertos:** DEVOPS-004, P4 (PERF-002, LIC-001, FEAT-001..005).
+- **Concluídos na `develop` (preparação para serviço, 2026-12-20):** AUTH-001 (login por senha única + falha fechada), SEC-006 (cabeçalhos HTTP), LIC-001 (tradutor padrão com licença comercial), DEVOPS-005 (Docker Compose). FEAT-005 em andamento.
+- **Abertos:** DEVOPS-004, AUTH-002, LGPD-001, P4 (PERF-002, FEAT-001..005).
 
 **Validação (`fix/ajustes-roadmap`):** `npm run typecheck` ✔ · `npm test` 77/77 ✔ · pytest 9/9 ✔ · `REQUIRE_E2E=1 npm run test:integration` 3/3 ✔ (pipeline real) · `npm run build` ✔ · `pip-audit` sem achados · verificação manual da UI em servidor isolado · CI no GitHub ✔ (2 jobs, PR #2).
 **Validação (`chore/lint-e-dependencias`):** typecheck ✔ · `npm run lint` 0 erros (25 avisos, ENG-009) · Ruff ✔ · `npm test` 79/79 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 vulnerabilidades.
 **Validação (`develop`, ENG-009):** typecheck ✔ · `npm run lint` 0 erros e 0 avisos ✔ · Ruff ✔ · `npm test` 79/79 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 · verificação manual no editor e na importação (servidor isolado com cópia dos dados).
+**Validação (`develop`, preparação para serviço):** typecheck ✔ · lint 0/0 ✔ · Ruff ✔ · `npm test` backend 101/101 e frontend 22/22 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 · `docker compose config` ✔ · verificação manual (login, senha errada, sessão mantida, aviso do Ollama, Sair, CSP sem violações no console, recusa de `HOST=0.0.0.0` sem senha). Build da imagem Docker **não executado** (aguarda autorização para o download).
 **Validação (`develop`, ENG-010):** typecheck ✔ · lint 0/0 ✔ · Ruff ✔ · `npm test` 81/81 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 · verificação manual (arraste limitado, tempo recusado com aviso, edição válida).
 
 **Critérios de priorização.** (1) risco à segurança/privacidade e integridade dos dados; (2) funcionalidade existente quebrada; (3) confiança nas mudanças (testes/CI); (4) manutenção; (5) desempenho; (6) novas capacidades. Custo baixo desempata.
@@ -78,16 +80,26 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 - **Ação:** reescrever o histórico (`git filter-repo`) e forçar push. É destrutivo e afeta clones existentes: exige autorização explícita.
 - **Status:** Recomendada.
 
+### AUTH-002 — Contas individuais e isolamento entre clientes
+- **Problema:** a senha é única; todos com acesso veem e alteram todos os projetos. Não há papéis, auditoria por usuário nem separação por cliente.
+- **Ação:** tabela de usuários (hash Argon2/scrypt), sessões revogáveis, `owner_id` em projetos e checagem por recurso em todas as rotas; convite/recuperação de senha.
+- **Aceite:** testes de rota provam que um usuário não lê nem altera projeto de outro (404/403).
+- **Status:** Recomendada antes de atender clientes distintos. P2 no cenário de serviço.
+
+### LGPD-001 — Privacidade e retenção
+- **Problema:** mídia e transcrições ficam guardadas por tempo indeterminado; não há termos, política de privacidade nem exclusão programada.
+- **Ação:** política de retenção configurável (apagar mídia após N dias), exclusão completa por projeto/usuário (já existe por projeto), termos e política, registro de operações de tratamento.
+- **Status:** Recomendada antes de oferecer como serviço.
+
 ### Itens estratégicos (P4) — inalterados
 | ID | Item | Situação |
 |---|---|---|
 | PERF-002 | Worker residente (modelo recarregado a cada tarefa, ~3–6 s para `small` em CPU — ADR 0001) | Recomendada; exige nova ADR e benchmark com N arquivos |
-| LIC-001 | Provedor de tradução com licença comercial (NLLB-200 é CC-BY-NC 4.0) | Recomendada; bloqueia uso comercial/SaaS |
 | FEAT-001 | Faixa de legenda selecionável (soft-sub, MKV) | Planejada no README; sem critérios de aceite |
 | FEAT-002 | Lote avançado e controle de recursos | Planejada; o limite de memória já existe (ENG-004); depende de PERF-002 |
 | FEAT-003 | Exportação em lote | Planejada |
 | FEAT-004 | Glossário personalizado | Planejada |
-| FEAT-005 | Preparação para SaaS | Planejada; bloqueada por LIC-001, autenticação/autorização e avaliação LGPD |
+| FEAT-005 | Preparação para SaaS | Em andamento: AUTH-001, SEC-006, LIC-001 e DEVOPS-005 concluídos; faltam AUTH-002, LGPD-001, HTTPS na implantação real e o build da imagem validado |
 
 ## 4. Classificação de prioridades (itens abertos)
 
@@ -95,9 +107,9 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 |---|---|
 | P0 | Nenhum no uso atual (somente loopback) |
 | P1 | Nenhum |
-| P2 | DEVOPS-001 (em andamento) |
+| P2 | DEVOPS-001 (em andamento); AUTH-002 e LGPD-001 se for oferecer como serviço |
 | P3 | DEVOPS-004 |
-| P4 | PERF-002, LIC-001, FEAT-001..005 |
+| P4 | PERF-002, FEAT-001..005 |
 
 ## 5. Roadmap por fases
 
@@ -108,7 +120,7 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 | 3 — Qualidade e manutenção | Rede de segurança para mudanças | TEST-001, TEST-002, SEC-004, ENG-004, ENG-006, ENG-007, PERF-001, DB-002, DB-001 (decisão) | ✔ Concluída (SEC-005 e DEVOPS-003 também) · DEVOPS-001 em andamento · ENG-009 e ENG-010 concluídos |
 | 4 — Performance e escalabilidade | Preparar lotes maiores | PERF-002 | Não iniciada |
 | 5 — Evolução funcional | Fases 3–5 do README | FEAT-001..004 | Não iniciada |
-| 6 — Maturidade operacional | Pré-requisitos para uso além do pessoal | LIC-001, FEAT-005 (+ autenticação, LGPD) | Não iniciada |
+| 6 — Maturidade operacional | Pré-requisitos para uso além do pessoal | LIC-001, AUTH-001, SEC-006, DEVOPS-005 ✔ · AUTH-002, LGPD-001, FEAT-005 | Em andamento |
 
 ## 6. Dependências entre melhorias
 
@@ -116,11 +128,13 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 flowchart LR
   DEVOPS001[DEVOPS-001] --> PROT[proteção da main]
   PERF002[PERF-002] --> FEAT002[FEAT-002]
-  LIC001[LIC-001] --> FEAT005[FEAT-005]
-  AUTH[autenticação - item a criar] --> FEAT005
+  LIC001[LIC-001 ✔] --> FEAT005[FEAT-005]
+  AUTH001[AUTH-001 ✔] --> AUTH002[AUTH-002]
+  AUTH002 --> FEAT005
+  LGPD001[LGPD-001] --> FEAT005
 ```
 
-- **Bloqueadoras:** LIC-001 e um futuro item de autenticação bloqueiam FEAT-005.
+- **Bloqueadoras:** AUTH-002 e LGPD-001 bloqueiam FEAT-005 (oferta a clientes distintos).
 - **Independentes:** DEVOPS-004.
 - **Infraestrutura:** DEVOPS-001 depende de acesso administrativo ao repositório no GitHub.
 - **Ordem recomendada:** DEVOPS-001 (proteção da `main`) → DEVOPS-004 (se autorizada) → P4.
@@ -160,6 +174,10 @@ Todos aprovados em 2026-12-20 pelo responsável do projeto e concluídos na mesm
 | ENG-009 | 25 avisos de lint (hooks React) | `TextCell`/`TimeInput` com rascunho derivado (sem `setState` em efeito) e **Esc que de fato cancela** (antes salvava: `blur()` disparava o `onBlur` com o texto editado); prévia do arraste da `Timeline` em estado; `usePoll` atualiza a ref em `useLayoutEffect`; `media` estável no player; lista vazia estável no editor; padrões da importação derivados das configurações; `addEventListener` no upload e na leitura de metadados. Regras `react/*` de volta a erro; 3 regras de estilo desligadas com motivo (padrões §4.8) | Defeito do Esc **reproduzido** no build anterior (PATCH com o texto editado) e **corrigido** no novo (sem PATCH). Verificado manualmente: salvar ao sair do campo, tempo com Enter e com Esc, arraste na linha do tempo (PATCH com duração mantida), importação (21 idiomas, padrões, escolha mantida, metadados), console sem erros. `npm run lint`: 0 erros e 0 avisos |
 | ENG-010 | Sobreposição ao mover legenda | O editor mostrava um tempo e a exportação (`fixTiming`) cortava outro em silêncio; tempo digitado podia tirar a lista de ordem. Agora: `PATCH /api/segments/:id` recusa sobreposição **nova** (400 `timing_overlap`; as que já existem, como após "Duplicar", continuam ajustáveis) e renumera por tempo se a ordem mudar; o arraste da linha do tempo para nos vizinhos; o editor mostra o erro em aviso fixo e não exibe mais "Salvo" quando a gravação falha (outro defeito encontrado) | 2 testes de rota (falhavam antes da correção); verificação manual: arraste parou em 7160–8060 junto da vizinha (8060), fim 7,5 s recusado com aviso e valor mantido, fim 7,1 s salvo com "Salvo", aviso some em 6 s, console sem erros |
 | TEST-003 | Frontend sem testes automatizados (o defeito do Esc passou despercebido) | Vitest 5 + jsdom 31 + Testing Library (React 16, user-event 14), todas MIT, só em `devDependencies`; `apps/frontend/vitest.config.ts` reaproveita o Vite; 12 testes de `SegmentList` (salvar ao sair, Esc, tempo com Enter/Esc/inválido) e `Timeline` (limites do arraste, sobreposição pré-existente); `npm test` e o lint cobrem o frontend | Rodados contra as versões antigas dos componentes: **reprovam os 4 casos dos defeitos** (Esc do ENG-009 e 3 limites do ENG-010) e passam com o código atual; `npm audit` 0 |
+| AUTH-001 | API sem autenticação | Login por senha única (`APP_PASSWORD`), cookie HMAC `HttpOnly`/`SameSite=Strict`, segredo gerado com permissão 600, limite de 5 tentativas/15 min por IP, hook global com lista `PUBLIC_API`; `assertSafeBinding` impede `HOST` de rede sem senha; tela de login, volta ao login em qualquer 401 e botão Sair (ADR 0006) | `auth.test.ts` (15) e `auth-gate.test.tsx` (5); manual: login, senha errada, cookie mantido entre páginas, Sair → 401; `HOST=0.0.0.0` sem senha não inicia |
+| SEC-006 | Sem cabeçalhos de segurança HTTP | `SECURITY_HEADERS` em `onSend`: CSP `'self'`, `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff`, `no-referrer`, COOP, `Permissions-Policy` | Teste de rota; build real carregado sem violações de CSP no console |
+| LIC-001 | Padrões de tradução não comerciais | Padrão passa a Ollama + `qwen2.5:7b` (Apache 2.0; o `qwen2.5:3b` anterior era "Qwen Research License"); NLLB rotulado "só uso não comercial" e bloqueável (`ALLOW_NONCOMMERCIAL_MODELS=false`) em configurações, processamento, runner e download; `GET /api/translation/status` + aviso na interface; o runner não cai mais no NLLB em silêncio para provedor desconhecido (`none`) | `translation-policy.test.ts` (5), `translator-notice.test.tsx` (5); E2E fixa o NLLB explicitamente; licenças conferidas na API do Hugging Face |
+| DEVOPS-005 | Sem empacotamento para implantação | `Dockerfile` multi-stage (Node 22 + Python 3.14 trixie, FFmpeg/libass, fontes dos estilos), usuário sem root, `HEALTHCHECK`; `compose.yaml` com porta só em loopback, `APP_PASSWORD` obrigatória, `cap_drop: ALL`, `no-new-privileges`, perfil `ollama`; `.dockerignore` exclui `.env`, dados e modelos | `docker compose config` ✔ (e falha sem `APP_PASSWORD`); tags e pacotes Debian conferidos; **build da imagem não executado** |
 | DOC-001 | README inconsistente | ADR 0005 na tabela; linhas soltas removidas; Python 3.10+ com ressalva "testado em 3.14"; seções de testes, CI, backup e documentação técnica; `AGENTS.md` aponta para os três documentos; `.env.example` com `OLLAMA_TIMEOUT_MS` | Revisão |
 
 ## 9. Itens descartados

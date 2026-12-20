@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../server.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
+import { assertProviderAllowed } from '../translation/policy.js';
 
 interface DownloadState { id: string; kind: string; status: 'running' | 'done' | 'failed'; progress: number; error?: string }
 
@@ -70,6 +71,8 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
 
   app.post('/api/models/download', async (req) => {
     const body = downloadSchema.parse(req.body ?? {});
+    // O único modelo de tradução do catálogo é o NLLB-200 (CC-BY-NC): bloqueado fora do uso não comercial.
+    if (body.kind === 'translation') assertProviderAllowed('nllb', config.allowNonCommercialModels);
     const key = `${body.kind}:${body.id}`;
     const existing = downloads.get(key);
     if (existing?.status === 'running') return { download: existing };

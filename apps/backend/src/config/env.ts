@@ -26,6 +26,17 @@ const schema = z.object({
   OLLAMA_URL: z.string().url().default('http://127.0.0.1:11434'),
   /** Tempo máximo de cada chamada ao Ollama (uma janela de ~15 legendas). */
   OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(180_000),
+  /** Senha única de acesso (vazio = login desligado; obrigatória se HOST não for local). */
+  APP_PASSWORD: z.string().optional().transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || v.length >= 12, 'APP_PASSWORD precisa ter ao menos 12 caracteres'),
+  /** Segredo das sessões; se vazio, é gerado e guardado em STORAGE_DIR/.session-secret. */
+  SESSION_SECRET: z.string().optional().transform((v) => (v ? v : undefined))
+    .refine((v) => v === undefined || v.length >= 32, 'SESSION_SECRET precisa ter ao menos 32 caracteres'),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(24 * 30).default(12),
+  /** Marca o cookie como Secure (use quando o acesso for por HTTPS, ex.: atrás de um proxy). */
+  COOKIE_SECURE: z.enum(['true', 'false', '1', '0']).default('false').transform((v) => v === 'true' || v === '1'),
+  /** Permite o NLLB-200 (licença CC-BY-NC 4.0: proíbe uso comercial). Desligue ao oferecer como serviço. */
+  ALLOW_NONCOMMERCIAL_MODELS: z.enum(['true', 'false', '1', '0']).default('true').transform((v) => v === 'true' || v === '1'),
 });
 
 /** Versão única do produto: `version` do package.json da raiz. */
@@ -63,6 +74,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     ffprobeBin: resolveBin(e.FFPROBE_BIN),
     ollamaUrl: e.OLLAMA_URL.replace(/\/+$/, ''),
     ollamaTimeoutMs: e.OLLAMA_TIMEOUT_MS,
+    auth: {
+      password: e.APP_PASSWORD,
+      sessionSecret: e.SESSION_SECRET,
+      sessionTtlMs: e.SESSION_TTL_HOURS * 3_600_000,
+      cookieSecure: e.COOKIE_SECURE,
+    },
+    allowNonCommercialModels: e.ALLOW_NONCOMMERCIAL_MODELS,
     version: APP_VERSION,
   };
 }

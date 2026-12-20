@@ -6,6 +6,29 @@ const CONTEXT_LINES = 4;
 
 interface OllamaGenerateResponse { response?: string }
 
+export interface OllamaStatus {
+  reachable: boolean;
+  models: string[];
+  /** O modelo configurado já foi baixado no Ollama (`ollama pull`). */
+  modelInstalled: boolean;
+}
+
+/** Sem tag, o Ollama usa `:latest`. */
+const withTag = (name: string) => (name.includes(':') ? name : `${name}:latest`);
+
+/** Consulta rápida ao Ollama (GET /api/tags) para avisar na interface antes de processar. */
+export async function probeOllama(baseUrl: string, model: string, timeoutMs = 1500): Promise<OllamaStatus> {
+  try {
+    const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return { reachable: false, models: [], modelInstalled: false };
+    const data = (await res.json()) as { models?: { name?: string }[] };
+    const models = (data.models ?? []).map((m) => m.name ?? '').filter(Boolean);
+    return { reachable: true, models, modelInstalled: models.some((m) => withTag(m) === withTag(model)) };
+  } catch {
+    return { reachable: false, models: [], modelInstalled: false };
+  }
+}
+
 /**
  * Tradução local via Ollama (LLM instalada no computador do usuário).
  * Envia janelas de cues numerados com linhas de contexto antes/depois.

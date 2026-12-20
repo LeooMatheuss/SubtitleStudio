@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Film, Music, Play, Trash2, Upload } from 'lucide-react';
 import { api, type UploadResult } from '../services/api';
 import { usePoll, formatBytes } from '../hooks';
+import { TranslatorNotice, TranslatorOptions } from '../components/TranslatorOptions';
 import { Dropzone } from '../components/Dropzone';
 import { ProgressBar } from '../components/ProgressBar';
 import type { LanguageOption } from '../types';
@@ -48,6 +49,8 @@ export function ImportPage() {
   const [modelChoices, setModelChoices] = useState<{ id: string; label: string; installed: boolean }[]>([]);
 
   const { data: settingsData } = usePoll(() => api.settings(), 60000);
+  const { data: translator } = usePoll(() => api.translationStatus(), 30000);
+  const allowNonCommercial = settingsData?.capabilities?.allowNonCommercialModels ?? true;
   usePoll(() => api.models(), 60000, !modelChoices.length);
   const languages = settingsData?.languages ?? DEFAULT_LANGUAGES;
   const defaults = settingsData?.settings;
@@ -160,11 +163,11 @@ export function ImportPage() {
                 onChange={(e) => setOptions({ ...options, provider: e.target.value })}
                 className="w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-zinc-200"
               >
-                <option value="nllb">NLLB-200 (offline)</option>
-                <option value="ollama">Ollama (LLM local)</option>
+                <TranslatorOptions allowNonCommercial={allowNonCommercial} />
               </select>
             </label>
             <p className="text-xs text-zinc-500 sm:col-span-3">Destino: <b className="text-zinc-300">Português (Brasil)</b></p>
+            <div className="sm:col-span-3"><TranslatorNotice status={translator} provider={options.provider} /></div>
           </div>
 
           {uploading && <ProgressBar value={uploadProgress} />}

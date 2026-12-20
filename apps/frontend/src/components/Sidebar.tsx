@@ -1,7 +1,8 @@
 import { NavLink } from 'react-router-dom';
 import {
-  Clapperboard, Cpu, FolderOpen, LayoutDashboard, ListVideo, PlusCircle, Settings,
+  Clapperboard, Cpu, FolderOpen, LayoutDashboard, ListVideo, LogOut, PlusCircle, Settings,
 } from 'lucide-react';
+import { useAuth } from './AuthGate';
 
 const ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -13,6 +14,7 @@ const ITEMS = [
 ];
 
 export function Sidebar() {
+  const { enabled: loginEnabled, logout } = useAuth();
   return (
     <aside className="flex h-full w-16 shrink-0 flex-col border-r border-line-soft bg-surface-1 md:w-60">
       <div className="flex items-center gap-3 px-4 py-5">
@@ -42,8 +44,18 @@ export function Sidebar() {
           </NavLink>
         ))}
       </nav>
-      <div className="mt-auto px-4 py-4 text-[11px] text-zinc-600 hidden md:block">
-        Processamento 100% local
+      <div className="mt-auto px-2 py-4">
+        {loginEnabled && (
+          <button
+            onClick={() => void logout()}
+            title="Sair"
+            className="mb-2 flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-zinc-400 transition-colors hover:bg-surface-3 hover:text-zinc-200"
+          >
+            <LogOut size={18} className="shrink-0" />
+            <span className="hidden md:inline">Sair</span>
+          </button>
+        )}
+        <div className="hidden px-2 text-[11px] text-zinc-600 md:block">Processamento 100% local</div>
       </div>
     </aside>
   );

@@ -15,8 +15,10 @@ export const settingsSchema = z.object({
   }).prefault({}),
   translation: z.object({
     targetLanguage: languageCodeSchema.default('pt-BR'),
-    provider: z.enum(['nllb', 'ollama']).default('nllb'),
-    ollamaModel: z.string().regex(/^[\w.:/-]{1,100}$/).default('qwen2.5:3b'),
+    // Padrão com licença comercial: Ollama + Qwen 2.5 7B (Apache 2.0). O qwen2.5:3b usa a
+    // "Qwen Research License" (não comercial) e o NLLB-200 é CC-BY-NC 4.0 (LIC-001).
+    provider: z.enum(['nllb', 'ollama']).default('ollama'),
+    ollamaModel: z.string().regex(/^[\w.:/-]{1,100}$/).default('qwen2.5:7b'),
   }).prefault({}),
   subtitles: z.object({
     maxLines: z.number().int().min(1).max(4).default(DEFAULT_RULES.maxLines),

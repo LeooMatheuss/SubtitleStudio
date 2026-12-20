@@ -1,6 +1,10 @@
 import type { AppSettings, DownloadState, Job, LanguageOption, ModelInfo, Project, Segment, SystemInfo } from '../types';
 
-class ApiError extends Error {
+/** Disparado quando a sessão expira ou falta login; o AuthGate volta para a tela de login. */
+export const UNAUTHORIZED_EVENT = 'ss:unauthorized';
+const notifyUnauthorized = () => window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+
+export class ApiError extends Error {
   constructor(public code: string, message: string, public status: number) {
     super(message);
   }
@@ -8,6 +12,7 @@ class ApiError extends Error {
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
+  if (res.status === 401 && !path.startsWith('/api/auth/')) notifyUnauthorized();
   if (!res.ok) {
     let code = 'error';
     let message = `Erro ${res.status}`;
@@ -21,6 +26,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface TranslationStatus {
+  provider: 'nllb' | 'ollama';
+  allowNonCommercialModels: boolean;
+  ollama: { url: string; model: string; reachable: boolean; models: string[]; modelInstalled: boolean };
+}
+
 export interface UploadResult {
   filename: string;
   ok: boolean;
@@ -32,6 +43,13 @@ export interface UploadResult {
 export const api = {
   health: () => req<{ ok: boolean }>('/api/health'),
 
+  authStatus: () => req<{ enabled: boolean; authenticated: boolean }>('/api/auth/status'),
+  login: (password: string) =>
+    req<{ ok: boolean }>('/api/auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }),
+    }),
+  logout: () => req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
   uploadFiles(files: File[], onProgress?: (pct: number) => void): Promise<{ results: UploadResult[] }> {
     return new Promise((resolve, reject) => {
       const form = new FormData();
@@ -42,6 +60,7 @@ export const api = {
         if (e.lengthComputable) onProgress?.(e.loaded / e.total);
       });
       xhr.addEventListener('load', () => {
+        if (xhr.status === 401) notifyUnauthorized();
         if (xhr.status >= 400) {
           try {
             const body = JSON.parse(xhr.responseText);
@@ -114,7 +133,9 @@ export const api = {
   pauseQueue: () => req('/api/queue/pause', { method: 'POST' }),
   resumeQueue: () => req('/api/queue/resume', { method: 'POST' }),
 
-  settings: () => req<{ settings: AppSettings; languages: LanguageOption[] }>('/api/settings'),
+  settings: () =>
+    req<{ settings: AppSettings; languages: LanguageOption[]; capabilities?: { allowNonCommercialModels: boolean } }>('/api/settings'),
+  translationStatus: () => req<TranslationStatus>('/api/translation/status'),
   updateSettings: (patch: Partial<AppSettings>) =>
     req<{ settings: AppSettings }>('/api/settings', {
       method: 'PATCH',
@@ -133,4 +154,4 @@ export const api = {
   systemInfo: () => req<SystemInfo>('/api/system/info'),
 };
 
-export { ApiError };
+

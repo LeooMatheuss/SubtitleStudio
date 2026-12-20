@@ -15,6 +15,7 @@ import { registerMediaRoutes } from './modules/projects/media.js';
 import { registerQueueRoutes } from './modules/queue/routes.js';
 import { registerSettingsRoutes } from './modules/settings/routes.js';
 import { registerSystemRoutes } from './modules/system/routes.js';
+import { registerAuth } from './modules/auth/routes.js';
 
 export interface AppContext {
   config: AppConfig;
@@ -25,6 +26,23 @@ export interface AppContext {
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Cabeçalhos de segurança em toda resposta. A CSP só permite recursos da própria origem
+ * (o build do Vite não usa scripts inline); blob:/data: cobrem prévias de mídia e ícones.
+ */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'Content-Security-Policy': [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+    "media-src 'self' blob:", "connect-src 'self'", "font-src 'self' data:", "object-src 'none'",
+    "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",
+  ].join('; '),
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
 
 /**
  * Sem cabeçalho Origin (curl, scripts locais, fetch do Node) a requisição é aceita: navegadores
@@ -49,7 +67,7 @@ export function buildServer(ctx: AppContext): FastifyInstance {
   ctx.log = app.log;
 
   // Proteção contra DNS rebinding (Host) e contra requisições disparadas por outros sites
-  // abertos no navegador (Origin) — a API não tem autenticação e depende disso (SEC-002).
+  // abertos no navegador (Origin) — vale com ou sem login (SEC-002).
   app.addHook('onRequest', async (req, reply) => {
     const host = (req.headers.host ?? '').split(':')[0]!.toLowerCase();
     if (!host || !ctx.config.allowedHosts.includes(host)) {
@@ -59,6 +77,14 @@ export function buildServer(ctx: AppContext): FastifyInstance {
       return reply.code(403).send({ error: 'origin_not_allowed', message: 'Requisição de outra origem recusada' });
     }
   });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!reply.hasHeader(k)) reply.header(k, v);
+    return payload;
+  });
+
+  // Login por senha única (opcional). Registrado depois da checagem de Host/Origin.
+  registerAuth(app, ctx);
 
   app.register(fastifyMultipart, {
     limits: {

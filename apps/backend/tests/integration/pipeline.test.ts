@@ -42,7 +42,8 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
     }
     db = createDatabase(path.join(storage, 'test.db'));
     const settings = new SettingsService(db.settings);
-    settings.update({ transcription: { model: 'small' }, general: { autoCleanupAudio: false } });
+    // NLLB explícito: o padrão agora é o Ollama (licença comercial), que o E2E não exige instalado.
+    settings.update({ transcription: { model: 'small' }, translation: { provider: 'nllb' }, general: { autoCleanupAudio: false } });
     const ctx = { config, db, settings } as AppContext;
     server = buildServer(ctx);
     ctx.log = server.log;

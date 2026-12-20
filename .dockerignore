@@ -1,0 +1,18 @@
+# Nunca enviar ao contexto do build: segredos, dados do usuário, modelos e artefatos locais
+.env
+.env.*
+!.env.example
+.git
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.venv
+**/__pycache__
+**/.pytest_cache
+.ruff_cache
+storage
+Meus Projetos
+backups
+logs
+tests/fixtures/*.mp4
+tests/fixtures/*.flac

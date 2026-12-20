@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/Sidebar';
+import { AuthGate } from './components/AuthGate';
 import { DashboardPage } from './pages/DashboardPage';
 import { ImportPage } from './pages/ImportPage';
 import { QueuePage } from './pages/QueuePage';
@@ -11,6 +12,7 @@ import { SettingsPage } from './pages/SettingsPage';
 export default function App() {
   return (
     <BrowserRouter>
+      <AuthGate>
       <div className="flex h-full">
         <Sidebar />
         <main className="min-w-0 flex-1 overflow-y-auto">
@@ -27,6 +29,7 @@ export default function App() {
           </div>
         </main>
       </div>
+      </AuthGate>
     </BrowserRouter>
   );
 }

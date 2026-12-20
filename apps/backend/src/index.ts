@@ -4,9 +4,11 @@ import { createDatabase } from './database/index.js';
 import { SettingsService } from './modules/settings/service.js';
 import { QueueRunner } from './modules/queue/runner.js';
 import { buildServer, type AppContext } from './server.js';
+import { assertSafeBinding } from './modules/auth/session.js';
 
 async function main() {
   const config = loadConfig();
+  assertSafeBinding(config);
   fs.mkdirSync(config.paths.projects, { recursive: true });
   fs.mkdirSync(config.paths.temporary, { recursive: true });
   fs.mkdirSync(config.paths.models, { recursive: true });
@@ -34,7 +36,7 @@ async function main() {
 
   ctx.queue.start();
   await server.listen({ host: config.host, port: config.port });
-  server.log.info(`Subtitle Studio em http://${config.host}:${config.port}`);
+  server.log.info(`Subtitle Studio em http://${config.host}:${config.port}${config.auth.password ? ' (login ativo)' : ''}`);
 }
 
 main().catch((err) => {

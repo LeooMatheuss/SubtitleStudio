@@ -14,9 +14,9 @@
 | Nome | Subtitle Studio (`subtitle-studio`, versão `0.1.0`) |
 | Descrição | Aplicação local (servidor + interface web no mesmo computador) que transcreve, traduz e legenda vídeos/áudios com modelos de IA executados offline |
 | Problema resolvido | Gerar legendas sincronizadas em PT-BR para vídeos em outros idiomas sem enviar mídia a serviços em nuvem e sem exigir conhecimento de terminal ou de parâmetros de IA |
-| Público-alvo | Usuário individual em desktop Linux (uso pessoal). Não há multiusuário nem autenticação |
+| Público-alvo | Uso interno (equipe pequena, na própria máquina). Login opcional por senha única; preparado para virar serviço, mas ainda sem contas individuais |
 | Estágio | Protótipo funcional de uso pessoal. README declara Fases 1 e 2 concluídas e Fase 3 parcial. CI configurado (GitHub Actions) mas ainda não observado rodando no GitHub; sem releases, sem tags |
-| Escopo atual | Importação → extração de áudio → transcrição (Faster-Whisper) → tradução (NLLB-200 ou Ollama) → sincronização → edição visual → exportação SRT/VTT e vídeo com legenda queimada (burn-in) |
+| Escopo atual | Importação → extração de áudio → transcrição (Faster-Whisper) → tradução (Ollama, padrão; ou NLLB-200 não comercial) → sincronização → edição visual → exportação SRT/VTT e vídeo com legenda queimada (burn-in) |
 | Fora do escopo atual | Execução multiusuário, acesso remoto, SaaS, Windows/macOS (não testados), faixa de legenda selecionável (soft-sub) |
 
 ## 2. Visão geral do produto
@@ -32,7 +32,7 @@
 
 **Diferenciais:** 100% local após o download dos modelos; tradução por frase com redistribuição proporcional que preserva timestamps ([ADR 0002](docs/adr/0002-sincronizacao-e-traducao-contextual.md)); fila persistente com retomada por artefatos; escrita atômica do vídeo final.
 
-**Limitações conhecidas (detalhes na seção 13):** sem autenticação (depende de loopback + validação de `Host`/`Origin`); NLLB-200 é não comercial; modelo recarregado a cada tarefa.
+**Limitações conhecidas (detalhes na seção 13):** senha única (sem contas individuais nem isolamento entre usuários); NLLB-200 é não comercial (opção, não padrão); modelo recarregado a cada tarefa.
 
 ## 3. Estado atual de desenvolvimento
 
@@ -90,7 +90,7 @@ Versões **instaladas** (via `npm ls` / `pip list` em 2026-12-20). Ranges declar
 | Mídia | FFmpeg/ffprobe com libass | 8.0.1 local (README: ≥ 5) |
 | Opcional | Ollama (LLM local) | externo, não instalado pelo projeto |
 
-CI: GitHub Actions (`.github/workflows/ci.yml`). Lint: Oxlint (TS/React) e Ruff (Python); sem formatador automático. Não existem: Docker, ORM, cache externo, fila externa, autenticação.
+CI: GitHub Actions (`.github/workflows/ci.yml`). Lint: Oxlint (TS/React) e Ruff (Python); sem formatador automático. Docker: `Dockerfile` multi-stage + `compose.yaml` (perfil opcional `ollama`). Não existem: ORM, cache externo, fila externa, contas de usuário.
 
 ## 5. Arquitetura do sistema
 
@@ -148,7 +148,7 @@ flowchart LR
 | `scripts/` | `install.sh` (dependências, venv, build), `start.sh` (produção local), `dev.sh` (backend + Vite), `doctor.sh` (diagnóstico), `fixtures.sh` (mídia do E2E com checksum), `backup.sh` (banco + projetos) |
 | `.github/workflows/ci.yml` | CI: typecheck, testes, build, auditoria de dependências |
 | `apps/backend/tests/helpers/app.ts` | Servidor de teste com o mesmo wiring de `index.ts` (SQLite `:memory:`, diretórios temporários) |
-| `docs/adr/` | ADRs 0001–0005 (decisões vigentes) |
+| `docs/adr/` | ADRs 0001–0006 (decisões vigentes) |
 | `docs/assets/logo.svg` | Identidade visual provisória |
 | `storage/` | Dados de runtime (DB, projetos, temporários, modelos). Só os `.gitkeep` são versionados |
 | `backups/` | Destino padrão do `npm run backup` (ignorado pelo Git) |
@@ -173,7 +173,7 @@ flowchart LR
   1. `preparing_audio`: se não existir `audio.wav`, FFmpeg → WAV 16 kHz mono.
   2. `transcribing`: se não existir `transcript.json`, worker `transcribe` (idioma pedido, modelo, dispositivo, VAD, `condition_on_previous_text`); resultado salvo em `transcript.json`.
   3. Segmentação por palavras (`buildSourceCues`). Zero cues → erro "Nenhuma fala detectada".
-  4. `translating`: se idioma base de origem = destino, pula; senão `NllbTranslationProvider` (padrão) ou `OllamaTranslationProvider`.
+  4. `translating`: se idioma base de origem = destino, pula; senão `OllamaTranslationProvider` (padrão) ou `NllbTranslationProvider` (bloqueado se `ALLOW_NONCOMMERCIAL_MODELS=false`); provedor desconhecido usa o das configurações.
   5. `syncing`: `fixTiming`, substitui segmentos no banco (transação), grava SRT/VTT em `storage/projects/<id>/` via `writeProjectSubtitles` (idioma fora da lista branca vira `und`); apaga `audio.wav` se `general.autoCleanupAudio`.
   6. Status `awaiting_review` e enfileiramento automático de um job `export`.
 - **Retomada:** etapas pulam se o artefato existir (ADR 0004). Na inicialização, jobs `running` → `queued` e projetos em etapa ativa → `queued`.
@@ -255,7 +255,7 @@ erDiagram
 
 ## 9. APIs e integrações
 
-**API interna:** REST JSON sob `/api`, sem versionamento, sem autenticação. Lista completa de rotas no [README](README.md#api-rest). Contrato atual (coberto por `apps/backend/tests/routes.test.ts`):
+**API interna:** REST JSON sob `/api`, sem versionamento. Com `APP_PASSWORD`, tudo exige sessão exceto `/api/health` e `/api/auth/{status,login,logout}` (401 `unauthorized`). Lista completa de rotas no [README](README.md#api-rest). Contrato atual (coberto por `apps/backend/tests/routes.test.ts`):
 
 | Aspecto | Comportamento |
 |---|---|
@@ -271,7 +271,7 @@ erDiagram
 | FFmpeg/ffprobe | Probe, extração de áudio, burn-in | — | Precisa de libass; binário via `FFMPEG_BIN`/`FFPROBE_BIN` |
 | Worker Python | Transcrição, tradução, modelos, diagnóstico | — | Novo processo por tarefa; modelo recarregado a cada vez; `/api/system/info` também dispara o worker (a tela de Configurações faz polling a cada 10 s) |
 | Hugging Face Hub | Download de `Systran/faster-whisper-<id>` e `JustFrederik/nllb-200-distilled-600M-ct2-int8`, cada um em commit fixo (`revision` em `services/models.py`) | Anônima | Repositório NLLB é de terceiro; atualizar um modelo exige trocar o SHA e retestar |
-| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:3b` | — | Opcional; timeout por chamada `OLLAMA_TIMEOUT_MS` (padrão 180 s) + cancelamento |
+| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:7b` (Apache 2.0); `GET /api/tags` para o aviso de status | — | Opcional; timeout por chamada `OLLAMA_TIMEOUT_MS` (padrão 180 s) + cancelamento |
 | `xdg-open` | Abrir pasta de saída | — | Linux com ambiente gráfico |
 
 ## 10. Configuração e execução
@@ -291,7 +291,9 @@ Modelos: tela **Modelos de IA** ou `echo '{"task":"download_model","params":{"ki
 
 | Variável | Padrão | Observação |
 |---|---|---|
-| `HOST` | `127.0.0.1` | Alterar expõe API sem autenticação |
+| `HOST` | `127.0.0.1` | Fora de loopback exige `APP_PASSWORD` (o servidor não inicia sem) |
+| `APP_PASSWORD` / `SESSION_SECRET` / `SESSION_TTL_HOURS` / `COOKIE_SECURE` | vazio / gerado / `12` / `false` | Login por senha única (ADR 0006) |
+| `ALLOW_NONCOMMERCIAL_MODELS` | `true` | `false` bloqueia o NLLB-200 |
 | `PORT` | `3000` | |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Lista separada por vírgula |
 | `LOG_LEVEL` | `info` | fatal…trace, silent |
@@ -334,7 +336,7 @@ Decisões formais vivem em `docs/adr/`. Resumo e decisões implícitas identific
 | [ADR-0003](docs/adr/0003-modelos-e-licenca.md) | Faster-Whisper `small` INT8 padrão; NLLB-200 600M CT2 int8; `av==18.1.0` | Sem PyTorch; CPU sem CUDA | NLLB é CC-BY-NC (bloqueia uso comercial) | M2M100, MADLAD-400, APIs | Vigente |
 | [ADR-0004](docs/adr/0004-persistencia-e-fila.md) | SQLite atrás de repositórios; fila na tabela `jobs`; retomada por artefatos; concorrência 1 | Uso local, simplicidade, futura troca por PostgreSQL | Fila por polling; um único processo | Fila externa | Vigente |
 | [ADR-0005](docs/adr/0005-saida-de-video.md) | Burn-in via ASS + libass em `Meus Projetos/`, escrita atômica, marcador de pasta | Entregável visível ao usuário | Re-render completo a cada salvamento | Soft-sub (planejado) | Vigente |
-| IMP-01 | Sem autenticação; segurança baseada em bind `127.0.0.1` + validação de `Host` e de `Origin` (desde 2026-12-20) | Aplicação pessoal local | Bloqueia DNS rebinding e ações disparadas por outros sites; outros processos locais ainda podem usar a API | Token local, sessão | Vigente, **implícita (sem ADR)** |
+| IMP-01 | Segurança por bind `127.0.0.1` + validação de `Host`/`Origin`; login por senha única opcional e falha fechada fora de loopback (ADR 0006, 2026-12-20) | Uso interno, preparado para serviço | Sem contas individuais | Contas + papéis (AUTH-002) | Vigente |
 | IMP-02 | Atualização da UI por polling HTTP (`usePoll`), sem WebSocket/SSE | Simplicidade | Carga constante, inclusive disparos do worker em `/api/system/info` | SSE | Vigente, implícita |
 | IMP-03 | Migrations embutidas em código (`MIGRATIONS[]` + `user_version`) | Sem ferramenta extra | Sem rollback; ordem é contrato | Ferramenta de migração | Vigente, implícita |
 | IMP-04 | Monorepo npm workspaces; backend serve o build do frontend na mesma porta | Uma porta, um processo | Frontend precisa ser buildado antes de `start.sh` | Servidores separados | Vigente, implícita |
@@ -344,8 +346,8 @@ Recomendações de mudança **não** estão nesta tabela; ficam no roadmap até 
 ## 13. Restrições e limitações
 
 - **Plataforma:** apenas Linux testado (`xdg-open`, scripts bash, caminhos POSIX). Windows/macOS **[não verificado]**.
-- **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. `npm audit` e `pip-audit` sem achados (2026-12-20).
-- **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial; o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
+- **Segurança:** senha única opcional; sem login, qualquer processo local do usuário pode chamar a API. Sem contas individuais, papéis nem isolamento entre clientes. `npm audit` e `pip-audit` sem achados (2026-12-20).
+- **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial (deixou de ser o padrão em 2026-12-20); o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
 - **Desempenho:** modelo carregado a cada job; concorrência máx. 4 (padrão 1); upload limitado a 10 GB/arquivo; respostas Range limitadas a 8 MB.
 - **Robustez:** estado de downloads de modelo é só em memória (perdido ao reiniciar; download não cancelável); jobs `export` não têm nova tentativa automática (o usuário refaz com **Salvar vídeo**).
 - **Operação:** backup manual por script (sem agendamento); sem rotação de logs (stdout do Fastify/pino); sem métricas; CI sem o E2E real.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { api } from '../services/api';
 import { usePoll, formatBytes } from '../hooks';
+import { TranslatorNotice, TranslatorOptions } from '../components/TranslatorOptions';
 import type { AppSettings, LanguageOption, SystemInfo } from '../types';
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -30,10 +31,17 @@ export function SettingsPage() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [languages, setLanguages] = useState<LanguageOption[]>([]);
   const [saved, setSaved] = useState(false);
+  const [allowNonCommercial, setAllowNonCommercial] = useState(true);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const { data: sys } = usePoll<SystemInfo>(() => api.systemInfo(), 10000);
+  const { data: translator, refresh: refreshTranslator } = usePoll(() => api.translationStatus(), 15000);
 
   useEffect(() => {
-    api.settings().then(({ settings: s, languages: l }) => { setSettings(s); setLanguages(l); }).catch(() => {});
+    api.settings().then(({ settings: s, languages: l, capabilities }) => {
+      setSettings(s);
+      setLanguages(l);
+      setAllowNonCommercial(capabilities?.allowNonCommercialModels ?? true);
+    }).catch(() => {});
   }, []);
 
   const patch = (section: keyof AppSettings, key: string, value: unknown) => {
@@ -43,8 +51,16 @@ export function SettingsPage() {
 
   const save = async () => {
     if (!settings) return;
-    const { settings: next } = await api.updateSettings(settings);
+    setSaveError(null);
+    let next: AppSettings;
+    try {
+      ({ settings: next } = await api.updateSettings(settings));
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     setSettings(next);
+    void refreshTranslator();
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -65,6 +81,7 @@ export function SettingsPage() {
           {saved ? <><Check size={15} /> Salvo</> : 'Salvar'}
         </button>
       </div>
+      {saveError && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-400">{saveError}</p>}
 
       <section className="grid gap-4 rounded-xl border border-line-soft bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-3">
         <h2 className="text-sm font-medium text-zinc-300 sm:col-span-2 lg:col-span-3">Transcrição</h2>
@@ -130,14 +147,20 @@ export function SettingsPage() {
         <Field label="Motor de tradução">
           <select className={select} value={settings.translation.provider}
             onChange={(e) => patch('translation', 'provider', e.target.value)}>
-            <option value="nllb">NLLB-200 (offline, dedicado)</option>
-            <option value="ollama">Ollama (LLM local)</option>
+            <TranslatorOptions allowNonCommercial={allowNonCommercial} />
           </select>
         </Field>
         <Field label="Modelo Ollama">
           <input className={input} value={settings.translation.ollamaModel}
             onChange={(e) => patch('translation', 'ollamaModel', e.target.value)} />
         </Field>
+        <p className="text-[11px] text-zinc-500 sm:col-span-2 lg:col-span-3">
+          Recomendado: <code>qwen2.5:7b</code> (Apache 2.0, ~4,7 GB). Atenção: o <code>qwen2.5:3b</code> tem licença
+          só para pesquisa/não comercial — confira a licença de qualquer modelo antes de oferecer o serviço.
+        </p>
+        <div className="sm:col-span-2 lg:col-span-3">
+          <TranslatorNotice status={translator} provider={settings.translation.provider} />
+        </div>
       </section>
 
       <section className="grid gap-4 rounded-xl border border-line-soft bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-3">

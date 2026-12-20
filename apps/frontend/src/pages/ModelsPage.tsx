@@ -83,8 +83,9 @@ export function ModelsPage() {
           ))}
         </div>
         <p className="mt-2 text-xs text-zinc-600">
-          A licença CC-BY-NC 4.0 permite uso não comercial. Para a futura versão SaaS, será necessário substituir por um
-          modelo de licença permissiva (ex.: M2M100) ou provedor externo.
+          O NLLB-200 tem licença CC-BY-NC 4.0 (só uso não comercial). O tradutor padrão é o Ollama com
+          <code> qwen2.5:7b</code> (Apache 2.0), que pode ser usado comercialmente; ao oferecer como serviço, defina
+          <code> ALLOW_NONCOMMERCIAL_MODELS=false</code> para bloquear o NLLB.
         </p>
       </section>
     </div>

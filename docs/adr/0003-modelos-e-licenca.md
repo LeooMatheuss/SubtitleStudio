@@ -21,3 +21,8 @@ resto do sistema.
   permite exigir explicitamente português brasileiro no prompt.
 - `av` fixado em 18.1.0: `av>=19` removeu o argumento `metadata_errors` exigido
   pelo faster-whisper 1.2.1.
+
+## Atualização (2026-12-20)
+O tradutor padrão passou a ser o Ollama com `qwen2.5:7b` (Apache 2.0); o NLLB-200 virou
+opção explícita para uso não comercial, bloqueável por `ALLOW_NONCOMMERCIAL_MODELS`. Ver
+[ADR 0006](0006-acesso-e-licenca-para-servico.md).
