@@ -257,7 +257,7 @@ Páginas inteiras (com roteador e API) ainda não têm teste automatizado; conti
 | Ambientes | Desenvolvimento (`scripts/dev.sh`) e produção local (`scripts/start.sh`). Não há homologação nem servidor |
 | Docker | Não utilizado. Não introduzir sem item aprovado |
 | Variáveis de ambiente | `.env` na raiz, criado a partir de `.env.example` pelo `install.sh` |
-| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) em PRs e em push na `main`/`develop`: `npm ci`, typecheck, lint, testes (backend e frontend), build, `npm audit`, Ruff, pytest, `pip-audit`. Actions fixadas por SHA (com a versão em comentário); atualizar o SHA junto com a versão. Status obrigatório para merge depende da proteção de branch no GitHub (DEVOPS-001) |
+| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) em PRs e em push na `main`/`develop`: `npm ci`, typecheck, lint, testes (backend e frontend), build, `npm audit`, Ruff, pytest, `pip-audit`. Actions fixadas por SHA (com a versão em comentário); atualizar o SHA junto com a versão. A `main` é protegida (DEVOPS-001): os 2 jobs são obrigatórios inclusive para administradores, histórico linear, sem force-push nem exclusão. Para levar a `develop` à `main`, espere o CI da `develop` ficar verde e rode `git push origin develop:main` |
 | Build | `npm run build` (frontend primeiro, depois backend). `start.sh` exige `apps/frontend/dist` |
 | Deploy | Manual: `git pull` → `./scripts/install.sh` (ou `npm install` + `npm run build`) → reiniciar `start.sh` |
 | Health check | `GET /api/health` → `{ ok, version }`; `scripts/doctor.sh` para o ambiente |
