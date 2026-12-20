@@ -291,7 +291,7 @@ O teste usa diretórios temporários (inclusive para `OUTPUT_DIR`) e não altera
 
 ### Integração contínua
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em PRs e na `main`:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em PRs e em push na `main` e na `develop`:
 `npm ci`, typecheck, lint (Oxlint), `npm test`, build, `npm audit --audit-level=high`,
 Ruff, pytest e `pip-audit`. O E2E real continua local (exige modelos e FFmpeg com libass).
 

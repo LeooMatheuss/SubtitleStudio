@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** Polling simples: executa fn a cada intervalMs enquanto `active` for true. */
 export function usePoll<T>(fn: () => Promise<T>, intervalMs: number, active = true) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saved = useRef(fn);
-  saved.current = fn;
+  // Atualiza a função guardada depois do render (efeitos de layout rodam antes do efeito de polling).
+  useLayoutEffect(() => { saved.current = fn; });
 
   const refresh = useCallback(async () => {
     try {

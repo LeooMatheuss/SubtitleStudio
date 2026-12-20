@@ -170,7 +170,7 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
 
     // Salvamento do vídeo legendado na pasta de saída (e sobrescrita)
     const waitDone = async () => {
-      const dl = Date.now() + 120_000;
+      const saveDeadline = Date.now() + 120_000;
       for (;;) {
         const p = await (await fetch(`${baseUrl}/api/projects/${projectId}`)).json() as {
           project: { status: string; outputFolder?: string | null; outputVideo?: string | null };
@@ -178,7 +178,7 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
         };
         if (['completed', 'awaiting_review'].includes(p.project.status) && p.project.outputFolder) return p;
         if (!['queued', 'exporting', 'completed'].includes(p.project.status)) throw new Error(`status inesperado: ${p.project.status}`);
-        if (Date.now() > dl) throw new Error('timeout aguardando salvamento');
+        if (Date.now() > saveDeadline) throw new Error('timeout aguardando salvamento');
         await new Promise((r) => setTimeout(r, 1000));
       }
     };

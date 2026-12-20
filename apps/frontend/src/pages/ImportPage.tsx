@@ -25,15 +25,17 @@ function probeClientSide(file: File): Promise<Pick<StagedFile, 'duration' | 'res
       URL.revokeObjectURL(url);
       resolve({ duration: null, resolution: null, hasAudio: null, ...meta });
     };
-    el.onloadedmetadata = () => done({
+    el.addEventListener('loadedmetadata', () => done({
       duration: el.duration,
       resolution: isAudio ? null : `${el.videoWidth}×${el.videoHeight}`,
       hasAudio: true,
-    });
-    el.onerror = () => done({});
+    }), { once: true });
+    el.addEventListener('error', () => done({}), { once: true });
     el.src = url;
   });
 }
+
+const DEFAULT_LANGUAGES: LanguageOption[] = [{ code: 'auto', label: 'Detectar automaticamente' }];
 
 export function ImportPage() {
   const navigate = useNavigate();
@@ -41,23 +43,20 @@ export function ImportPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [results, setResults] = useState<UploadResult[] | null>(null);
-  const [options, setOptions] = useState({ sourceLanguage: '', model: '', provider: '' });
-  const [languages, setLanguages] = useState<LanguageOption[]>([{ code: 'auto', label: 'Detectar automaticamente' }]);
+  // Escolhas do usuário; vazio = usar o padrão das configurações.
+  const [choices, setChoices] = useState({ sourceLanguage: '', model: '', provider: '' });
   const [modelChoices, setModelChoices] = useState<{ id: string; label: string; installed: boolean }[]>([]);
 
   const { data: settingsData } = usePoll(() => api.settings(), 60000);
   usePoll(() => api.models(), 60000, !modelChoices.length);
-  useEffect(() => {
-    if (settingsData) {
-      setLanguages(settingsData.languages);
-      setOptions((o) => ({
-        ...o,
-        sourceLanguage: o.sourceLanguage || settingsData.settings.transcription.language,
-        model: o.model || settingsData.settings.transcription.model,
-        provider: o.provider || settingsData.settings.translation.provider,
-      }));
-    }
-  }, [settingsData]);
+  const languages = settingsData?.languages ?? DEFAULT_LANGUAGES;
+  const defaults = settingsData?.settings;
+  const options = {
+    sourceLanguage: choices.sourceLanguage || defaults?.transcription.language || '',
+    model: choices.model || defaults?.transcription.model || '',
+    provider: choices.provider || defaults?.translation.provider || '',
+  };
+  const setOptions = (next: typeof options) => setChoices(next);
   useEffect(() => {
     api.models().then((m) => setModelChoices(m.whisper.map((w) => ({ id: w.id, label: w.label, installed: w.installed })))).catch(() => {});
   }, []);

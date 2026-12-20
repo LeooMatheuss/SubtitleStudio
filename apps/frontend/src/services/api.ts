@@ -38,10 +38,10 @@ export const api = {
       for (const f of files) form.append('files', f, f.name);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/uploads');
-      xhr.upload.onprogress = (e) => {
+      xhr.upload.addEventListener('progress', (e) => {
         if (e.lengthComputable) onProgress?.(e.loaded / e.total);
-      };
-      xhr.onload = () => {
+      });
+      xhr.addEventListener('load', () => {
         if (xhr.status >= 400) {
           try {
             const body = JSON.parse(xhr.responseText);
@@ -52,8 +52,8 @@ export const api = {
         } else {
           resolve(JSON.parse(xhr.responseText));
         }
-      };
-      xhr.onerror = () => reject(new ApiError('network', 'Falha de rede', 0));
+      });
+      xhr.addEventListener('error', () => reject(new ApiError('network', 'Falha de rede', 0)));
       xhr.send(form);
     });
   },

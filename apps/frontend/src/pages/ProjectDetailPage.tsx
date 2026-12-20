@@ -12,7 +12,7 @@ import { Timeline } from '../components/editor/Timeline';
 import { SegmentList, type SegmentAction } from '../components/editor/SegmentList';
 import { StylePanel } from '../components/editor/StylePanel';
 import { SearchReplace } from '../components/editor/SearchReplace';
-import type { SubtitleStyle } from '../types';
+import type { Segment, SubtitleStyle } from '../types';
 
 type SaveState = 'idle' | 'saving' | 'saved';
 
@@ -20,6 +20,9 @@ const isTyping = () => {
   const el = document.activeElement as HTMLElement | null;
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 };
+
+// Referência estável: `?? []` criaria um array novo a cada render e invalidaria os useCallback.
+const NO_SEGMENTS: Segment[] = [];
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -35,7 +38,7 @@ export function ProjectDetailPage() {
 
   const { data, refresh } = usePoll(() => api.getProject(id!), 2500, !!id);
   const project = data?.project;
-  const segments = data?.segments ?? [];
+  const segments = data?.segments ?? NO_SEGMENTS;
   const files = data?.subtitleFiles ?? [];
   const style = styleOverride ?? project?.subtitleStyle;
   const active = project && (ACTIVE_STATUSES.includes(project.status) || project.status === 'queued');

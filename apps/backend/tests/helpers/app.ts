@@ -41,9 +41,9 @@ export function createTestApp(env: Record<string, string> = {}, opts: { frontend
   const queue = new QueueRunner(config, db, settings, app.log);
   ctx.queue = queue;
 
-  const call: TestApp['call'] = (opts) => app.inject({
-    ...opts,
-    headers: { host: 'localhost:3000', ...opts.headers },
+  const call: TestApp['call'] = (req) => app.inject({
+    ...req,
+    headers: { host: 'localhost:3000', ...req.headers },
   });
 
   const createProject = (patch: Partial<ProjectCreate> = {}): Project => {

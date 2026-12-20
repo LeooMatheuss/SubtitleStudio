@@ -13,10 +13,12 @@
 - **Concluídos com evidência (§8):** ENG-001, ENG-003, ENG-004, ENG-005, ENG-006, ENG-007, ENG-008, SEC-001, SEC-002, SEC-003, SEC-004, TEST-001, TEST-002, DEVOPS-002, PERF-001, DB-002, DOC-001; e, na branch `chore/lint-e-dependencias`, SEC-005 e DEVOPS-003.
 - **Em andamento:** DEVOPS-001 (CI verde no PR LeooMatheuss/SubtitleStudio#2; falta proteger a `main`).
 - **Decidido sem implementação:** DB-001 (§9).
-- **Abertos:** ENG-009 (novo), DEVOPS-004, P4 (PERF-002, LIC-001, FEAT-001..005).
+- **Concluído na `develop`:** ENG-009 (inclui a correção de um defeito real: Esc no texto da legenda salvava em vez de cancelar).
+- **Abertos:** ENG-010 (novo), DEVOPS-004, P4 (PERF-002, LIC-001, FEAT-001..005).
 
 **Validação (`fix/ajustes-roadmap`):** `npm run typecheck` ✔ · `npm test` 77/77 ✔ · pytest 9/9 ✔ · `REQUIRE_E2E=1 npm run test:integration` 3/3 ✔ (pipeline real) · `npm run build` ✔ · `pip-audit` sem achados · verificação manual da UI em servidor isolado · CI no GitHub ✔ (2 jobs, PR #2).
 **Validação (`chore/lint-e-dependencias`):** typecheck ✔ · `npm run lint` 0 erros (25 avisos, ENG-009) · Ruff ✔ · `npm test` 79/79 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 vulnerabilidades.
+**Validação (`develop`, ENG-009):** typecheck ✔ · `npm run lint` 0 erros e 0 avisos ✔ · Ruff ✔ · `npm test` 79/79 ✔ · pytest 9/9 ✔ · E2E 3/3 ✔ · build ✔ · `npm audit` 0 · verificação manual no editor e na importação (servidor isolado com cópia dos dados).
 
 **Critérios de priorização.** (1) risco à segurança/privacidade e integridade dos dados; (2) funcionalidade existente quebrada; (3) confiança nas mudanças (testes/CI); (4) manutenção; (5) desempenho; (6) novas capacidades. Custo baixo desempata.
 
@@ -46,7 +48,7 @@ Categorias: `ENG` engenharia/funcional · `SEC` segurança · `DB` dados · `TES
 ### Problemas comprovados (abertos)
 | ID | Resumo | Como foi comprovado |
 |---|---|---|
-| ENG-009 | 25 avisos de lint, sobretudo hooks do React (`setState` síncrono em efeito, leitura de `ref` no render, dependências de `useCallback`) | `npm run lint` em 2026-12-20 |
+| ENG-010 | Mover uma legenda na linha do tempo permite sobrepor a seguinte; a API aceita a sobreposição | Verificação manual em 2026-12-20: segmento 7080–7980 arrastado para 7230–8130 com o seguinte começando em 8060 (comportamento anterior ao ENG-009) |
 | DEVOPS-004 | Vídeos e legendas de teste continuam no histórico Git (commit `175cdbd`) | `git log --stat 175cdbd` |
 
 ### Riscos potenciais
@@ -54,7 +56,7 @@ Categorias: `ENG` engenharia/funcional · `SEC` segurança · `DB` dados · `TES
 - Outros processos locais do usuário podem chamar a API sem autenticação (aceito no modelo de ameaça atual; ver PROJECT_CONTEXT IMP-01).
 
 ### Dívida técnica
-ENG-009 e a duplicação manual de tipos entre backend e frontend — inventário em §7.
+Duplicação manual de tipos entre backend e frontend e frontend sem testes automatizados — inventário em §7.
 
 ### Correção de registro (2026-12-20)
 A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitação de requisições sem `Host`. Isso estava errado: o `app.inject` preenche um `Host` padrão quando o cabeçalho vem vazio. O problema era real pela leitura do código (`if (host && …)`). A correção (SEC-002) foi validada com socket TCP real (HTTP/1.0 sem `Host` e HTTP/1.1 com `Host` vazio → 403).
@@ -69,11 +71,11 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 - **Critérios de aceite:** workflow verde em PR ✔; proteção da `main` ativa.
 - **Status:** Em andamento — aprovada em 2026-12-20 pelo responsável do projeto.
 
-### ENG-009 — Avisos de lint no frontend (hooks do React)
-- **Categoria:** ENG · **Prioridade:** P3 · **Complexidade:** M
-- **Descrição:** após DEVOPS-003, restam 25 avisos (não bloqueiam o CI): `react/set-state-in-effect` (3: `SegmentList`, `ImportPage`), `react/refs` (2: `hooks.ts`, `Timeline`), `react-hooks/exhaustive-deps` (2: `ProjectDetailPage`), `react/memo-dependencies` e `react/exhaustive-effect-dependencies` (1 cada), mais 16 de estilo/suspeita (`prefer-add-event-listener`, `no-array-sort`, `consistent-function-scoping`, `no-shadow`, `no-unassigned-import`). As duas primeiras regras foram rebaixadas de erro para aviso.
-- **Por que não foi corrigido:** os avisos de hooks mexem no fluxo de estado do editor e da importação, e o frontend não tem testes automatizados. Corrigir às cegas arrisca regressão maior que o problema (renders extras ou UI defasada em casos-limite, sem defeito observado).
-- **Critérios de aceite:** cada aviso de hooks corrigido ou suprimido por linha com motivo; verificação manual do editor (seleção, edição, salvamento) e da importação; regras `react/*` de volta a erro.
+### ENG-010 — Sobreposição ao mover legenda na linha do tempo
+- **Categoria:** ENG · **Prioridade:** P3 · **Complexidade:** B
+- **Descrição:** o arraste "mover" da `Timeline` limita só o início em 0; o `PATCH /api/segments/:id` valida apenas fim > início. Resultado: duas legendas podem ficar sobrepostas, e o SRT/VTT gerado herda a sobreposição (players lidam de formas diferentes).
+- **Proposta:** limitar o arraste aos vizinhos (fim do anterior + `gapMs`, início do seguinte − `gapMs`) e/ou reaplicar `fixTiming` ao salvar. Definir com o responsável se a API deve recusar (409/400) ou corrigir.
+- **Critérios de aceite:** teste de rota cobrindo a regra escolhida; arraste na UI não produz sobreposição.
 - **Status:** Recomendada.
 
 ### DEVOPS-004 — Remover mídia de teste do histórico Git
@@ -100,7 +102,7 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 | P0 | Nenhum no uso atual (somente loopback) |
 | P1 | Nenhum |
 | P2 | DEVOPS-001 (em andamento) |
-| P3 | ENG-009, DEVOPS-004 |
+| P3 | ENG-010, DEVOPS-004 |
 | P4 | PERF-002, LIC-001, FEAT-001..005 |
 
 ## 5. Roadmap por fases
@@ -109,7 +111,7 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 |---|---|---|---|
 | 1 — Estabilização | Corrigir o que está quebrado e a higiene do repositório | ENG-001, ENG-003, DEVOPS-002, DOC-001 | ✔ Concluída (DEVOPS-004 é o resíduo opcional) |
 | 2 — Segurança e confiabilidade | Validação por lista branca, API local endurecida | SEC-001, ENG-005, SEC-002, SEC-003, ENG-008 | ✔ Concluída |
-| 3 — Qualidade e manutenção | Rede de segurança para mudanças | TEST-001, TEST-002, SEC-004, ENG-004, ENG-006, ENG-007, PERF-001, DB-002, DB-001 (decisão) | ✔ Concluída (SEC-005 e DEVOPS-003 também) · DEVOPS-001 em andamento · ENG-009 aberto |
+| 3 — Qualidade e manutenção | Rede de segurança para mudanças | TEST-001, TEST-002, SEC-004, ENG-004, ENG-006, ENG-007, PERF-001, DB-002, DB-001 (decisão) | ✔ Concluída (SEC-005 e DEVOPS-003 também) · DEVOPS-001 em andamento · ENG-009 concluído · ENG-010 aberto |
 | 4 — Performance e escalabilidade | Preparar lotes maiores | PERF-002 | Não iniciada |
 | 5 — Evolução funcional | Fases 3–5 do README | FEAT-001..004 | Não iniciada |
 | 6 — Maturidade operacional | Pré-requisitos para uso além do pessoal | LIC-001, FEAT-005 (+ autenticação, LGPD) | Não iniciada |
@@ -125,15 +127,15 @@ flowchart LR
 ```
 
 - **Bloqueadoras:** LIC-001 e um futuro item de autenticação bloqueiam FEAT-005.
-- **Independentes:** ENG-009, DEVOPS-004.
+- **Independentes:** ENG-010, DEVOPS-004.
 - **Infraestrutura:** DEVOPS-001 depende de acesso administrativo ao repositório no GitHub.
-- **Ordem recomendada:** DEVOPS-001 (proteção da `main`) → ENG-009 → DEVOPS-004 (se autorizada) → P4.
+- **Ordem recomendada:** DEVOPS-001 (proteção da `main`) → ENG-010 → DEVOPS-004 (se autorizada) → P4.
 
 ## 7. Dívida técnica
 
 | Item | Problema | Origem | Impacto | Risco de manutenção | Custo de postergar | Estratégia |
 |---|---|---|---|---|---|---|
-| ENG-009 | 25 avisos de lint (hooks React) | Código anterior ao lint | Renders extras ou UI defasada em casos-limite | Médio | Baixo | Corrigir com verificação manual do editor |
+| ENG-010 | Legendas podem se sobrepor ao mover | Arraste sem limite pelos vizinhos | SRT/VTT com sobreposição | Baixo | Baixo | Limitar no arraste e/ou validar na API |
 | — | Tipos duplicados à mão entre `database/types.ts` e `frontend/src/types.ts` | Workspaces sem pacote compartilhado | Divergência silenciosa de contrato | Médio | Médio | Registrar item se aparecer divergência; pacote compartilhado só com aprovação |
 | — | Frontend sem testes automatizados | MVP | Regressões de UI só aparecem em verificação manual | Médio | Médio | Avaliar quando houver mudança relevante de UI (exige dependência nova) |
 | PERF-002 | Worker efêmero por tarefa | ADR 0001 (decisão consciente) | Latência por job | Baixo | Cresce com lotes | Medir antes de mudar |
@@ -162,6 +164,7 @@ Todos aprovados em 2026-12-20 pelo responsável do projeto e concluídos na mesm
 | DB-002 | Sem backup | `scripts/backup.sh` (`npm run backup`): banco pela API de backup do SQLite + `storage/projects/`; restauração documentada no README | Backup de storage temporário: `integrity_check = ok`, `user_version` e dados preservados; recusa destino existente. Restauração completa **não exercitada** |
 | SEC-005 | 2 moderadas em `glob`/`minimatch` | `@fastify/static` 10.1.7 → 11.0.0 (traz `glob` 14.0.9 / `minimatch` 11). Única quebra da v11: `dotfiles` passa a `'ignore'`; o projeto não serve arquivos com ponto | `npm audit`: 0 vulnerabilidades; teste novo de estáticos, fallback SPA e `/.env` não entregue; E2E 3/3 (branch `chore/lint-e-dependencias`) |
 | DEVOPS-003 | Sem lint | Oxlint (`.oxlintrc.json`; ESLint descartado porque o typescript-eslint não suporta TS 7) e Ruff (`ruff.toml`, regras explícitas); `npm run lint` / `lint:worker`; etapas no CI. Erros corrigidos: imports e variáveis mortas, escapes inúteis, expressões soltas, `zip(strict=True)` no NLLB, `cause` nos erros do Ollama. 2 regras React rebaixadas (ENG-009) | `npm run lint` 0 erros; Ruff ✔; typecheck, 79 testes, pytest, build e E2E após as correções |
+| ENG-009 | 25 avisos de lint (hooks React) | `TextCell`/`TimeInput` com rascunho derivado (sem `setState` em efeito) e **Esc que de fato cancela** (antes salvava: `blur()` disparava o `onBlur` com o texto editado); prévia do arraste da `Timeline` em estado; `usePoll` atualiza a ref em `useLayoutEffect`; `media` estável no player; lista vazia estável no editor; padrões da importação derivados das configurações; `addEventListener` no upload e na leitura de metadados. Regras `react/*` de volta a erro; 3 regras de estilo desligadas com motivo (padrões §4.8) | Defeito do Esc **reproduzido** no build anterior (PATCH com o texto editado) e **corrigido** no novo (sem PATCH). Verificado manualmente: salvar ao sair do campo, tempo com Enter e com Esc, arraste na linha do tempo (PATCH com duração mantida), importação (21 idiomas, padrões, escolha mantida, metadados), console sem erros. `npm run lint`: 0 erros e 0 avisos |
 | DOC-001 | README inconsistente | ADR 0005 na tabela; linhas soltas removidas; Python 3.10+ com ressalva "testado em 3.14"; seções de testes, CI, backup e documentação técnica; `AGENTS.md` aponta para os três documentos; `.env.example` com `OLLAMA_TIMEOUT_MS` | Revisão |
 
 ## 9. Itens descartados
@@ -178,10 +181,10 @@ Indicadores medidos por comando reprodutível — sem metas numéricas artificia
 | Dimensão | Indicador | Fonte / comando | Linha de base inicial | Atual (2026-12-20) |
 |---|---|---|---|---|
 | Vulnerabilidades | Itens SEC abertos; achados de auditoria | Este documento; `npm audit`, `pip-audit` | 4 SEC abertos; auditoria não executada | 0 SEC abertos; npm: 0; pip: 0 |
-| Dívida técnica | Itens abertos em §7; achados de lint | Este documento; `npm run lint` | 10; lint inexistente | 4; 0 erros, 25 avisos |
+| Dívida técnica | Itens abertos em §7; achados de lint | Este documento; `npm run lint` | 10; lint inexistente | 4; 0 erros, 0 avisos |
 | Testes | Testes passando; suítes que rodam em clone limpo sem recursos locais | `npm test`, pytest, integração | 40 Vitest + 7 pytest; 0 testes de rota isolados | 79 Vitest (todas as rotas + estáticos) + 9 pytest; E2E 3/3 com fixture reproduzível; 0 testes de frontend |
 | Confiabilidade | Rotas com 5xx para entrada inválida/inexistente | `routes.test.ts` | 4 (ENG-001 + 3 em ENG-005) | 0 conhecidas |
 | Performance | Tempo do pipeline completo no fixture `jfk.mp4` (modelo `small`, CPU) | `REQUIRE_E2E=1 npm run test:integration` | Não medido | ~15,6 s para a suíte E2E (máquina do desenvolvedor) |
 | Manutenibilidade | Violações das regras de camada | `grep child_process`, revisão | 1 | 0 |
 | Cobertura documental | Rotas ausentes do README; divergências DOC abertas | Revisão | DOC-001 aberto | 0 |
-| Estabilidade operacional | CI verde em PR/`main` | GitHub Actions | Inexistente | Verde no PR #2; `main` sem proteção |
+| Estabilidade operacional | CI verde em PR/`develop`/`main` | GitHub Actions | Inexistente | Verde nos PRs; `main` sem proteção |

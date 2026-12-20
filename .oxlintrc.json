@@ -20,9 +20,19 @@
     "react/react-in-jsx-scope": "off",
     "react-hooks/rules-of-hooks": "error",
     "react-hooks/exhaustive-deps": "warn",
-    "react/set-state-in-effect": "warn",
-    "react/refs": "warn",
-    "oxc/no-async-endpoint-handlers": "off"
+    "react/set-state-in-effect": "error",
+    "react/refs": "error",
+    "oxc/no-async-endpoint-handlers": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "import/no-unassigned-import": [
+      "warn",
+      {
+        "allow": [
+          "**/*.css"
+        ]
+      }
+    ]
   },
   "ignorePatterns": [
     "**/dist/**",

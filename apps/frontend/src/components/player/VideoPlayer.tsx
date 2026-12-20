@@ -72,7 +72,7 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
 
-  const media = () => mediaRef.current!;
+  const media = useCallback(() => mediaRef.current!, []);
   const seekBy = (deltaMs: number) => { media().currentTime = Math.max(0, media().currentTime + deltaMs / 1000); };
 
   useImperativeHandle(ref, () => ({
@@ -84,13 +84,13 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
       if (media().paused) void media().play();
       else media().pause();
     },
-  }), []);
+  }), [media]);
 
   const onTime = useCallback(() => {
     const ms = Math.round(media().currentTime * 1000);
     setTimeMs(ms);
     onTimeUpdate?.(ms);
-  }, [onTimeUpdate]);
+  }, [media, onTimeUpdate]);
 
   const seg = activeSegment(segments, timeMs);
   const overlayText = seg ? (showOriginal ? seg.sourceText : seg.translatedText || seg.sourceText) : '';

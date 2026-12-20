@@ -130,7 +130,8 @@ Trocar framework (Fastify, React, Vite, Tailwind), banco (SQLite) ou runtime de 
 ### 4.8 Lint e formatação
 - **TS/React:** Oxlint (`.oxlintrc.json`, `npm run lint`). Categoria `correctness` = erro (bloqueia o CI); `suspicious` = aviso. O ESLint/typescript-eslint não foi adotado porque não suporta TypeScript 7 (dez/2026).
 - **Python:** Ruff (`workers/transcription/ruff.toml`, `npm run lint:worker`) com regras explícitas `E4/E7/E9/F/I/UP/B` — não depender dos padrões da versão.
-- Supressão só por linha, com motivo: `// oxlint-disable-next-line <regra> -- <motivo>`; `# noqa: <código>  <motivo>`. Rebaixar uma regra no arquivo de config exige registro no roadmap (hoje: `react/set-state-in-effect` e `react/refs`, ENG-009; `oxc/no-async-endpoint-handlers` desligada por ser específica do Express — o Fastify trata handlers `async`).
+- Supressão só por linha, com motivo: `// oxlint-disable-next-line <regra> -- <motivo>`; `# noqa: <código>  <motivo>`. Desligar ou rebaixar uma regra no arquivo de config exige motivo registrado aqui. Hoje: `oxc/no-async-endpoint-handlers` (específica do Express; o Fastify trata handlers `async`), `unicorn/no-array-sort` (ordenar arrays locais no lugar é intencional, ex.: `sortByTime`), `unicorn/consistent-function-scoping` (auxiliares ficam perto do uso) e `import/no-unassigned-import` liberada para `*.css`.
+- **React:** nada de `setState` síncrono em efeito para espelhar props: derive no render (padrão rascunho: `draft ?? valorDoServidor`). Refs só são lidas/escritas em handlers e efeitos, nunca no render. Fallbacks de lista em hooks usam constante de módulo, não `?? []`.
 - Não há formatador automático: siga o estilo existente (2 espaços, aspas simples, ponto e vírgula, vírgula final em multilinha no TS; PEP 8 com linhas ≤ 120 no Python) e não reformate arquivos inteiros em PRs funcionais. `ruff format` não é exigido (reformataria 3 arquivos).
 
 ## 5. Padrões de segurança
@@ -234,7 +235,7 @@ Frontend não possui testes automatizados.
 
 | Tema | Padrão |
 |---|---|
-| Branches | `main` é a branch estável. Trabalho em branches curtas `tipo/descricao-curta` (`fix/queue-routes`, `feat/soft-sub`, `docs/governanca`). Não commitar direto em `main` (proteção não configurada — **[não verificado]** no GitHub) |
+| Branches | `main` é a branch estável; `develop` é a branch de integração do trabalho contínuo (decisão do responsável em 2026-12-20: commits diretos em `develop`, sem PR por ajuste; `develop` → `main` quando o responsável decidir). Branches curtas `tipo/descricao-curta` continuam válidas para trabalho isolado. Não commitar direto em `main` (proteção ainda não configurada no GitHub) |
 | Commits | Histórico existente usa mensagens descritivas em PT-BR no imperativo/3ª pessoa ("Salva o vídeo legendado…"). Manter: título ≤ 72 caracteres em PT-BR descrevendo o efeito; corpo explicando o porquê; referenciar ID do roadmap quando houver (`ENG-001`) |
 | Pull requests | Descrição com: objetivo, itens do roadmap, riscos, como foi testado (comandos e resultados), atualizações de documentação. Um assunto por PR |
 | Code review | Revisor verifica a checklist do §15. Mudanças em segurança, persistência, protocolo do worker ou arquitetura exigem revisão humana |

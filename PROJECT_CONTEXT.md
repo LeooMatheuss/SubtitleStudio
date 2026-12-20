@@ -345,6 +345,7 @@ Recomendações de mudança **não** estão nesta tabela; ficam no roadmap até 
 
 - **Plataforma:** apenas Linux testado (`xdg-open`, scripts bash, caminhos POSIX). Windows/macOS **[não verificado]**.
 - **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. `npm audit` e `pip-audit` sem achados (2026-12-20).
+- **Editor:** mover uma legenda na linha do tempo pode sobrepô-la à seguinte; a API aceita (ENG-010).
 - **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial; o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
 - **Desempenho:** modelo carregado a cada job; concorrência máx. 4 (padrão 1); upload limitado a 10 GB/arquivo; respostas Range limitadas a 8 MB.
 - **Robustez:** estado de downloads de modelo é só em memória (perdido ao reiniciar; download não cancelável); jobs `export` não têm nova tentativa automática (o usuário refaz com **Salvar vídeo**).

@@ -23,8 +23,9 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
   const [pxPerSec, setPxPerSec] = useState(60);
   const trackRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const live = useRef<Map<string, { startMs: number; endMs: number }>>(new Map());
-  const [, force] = useState(0);
+  // Prévia do arraste: estado para o render, ref para o pointerup ler o último valor sem esperar re-render.
+  const [preview, setPreview] = useState<{ id: string; startMs: number; endMs: number } | null>(null);
+  const live = useRef<{ id: string; startMs: number; endMs: number } | null>(null);
 
   const msToPx = useCallback((ms: number) => (ms / 1000) * pxPerSec, [pxPerSec]);
   const pxToMs = useCallback((px: number) => (px / pxPerSec) * 1000, [pxPerSec]);
@@ -51,18 +52,20 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
       return;
     }
     const delta = pxToMs(e.clientX - d.startX);
+    let next: { id: string; startMs: number; endMs: number };
     if (d.kind === 'left') {
       const start = Math.max(0, Math.min(d.origStart + delta, d.origEnd - MIN_MS));
-      live.current.set(d.id, { startMs: start, endMs: d.origEnd });
+      next = { id: d.id, startMs: start, endMs: d.origEnd };
     } else if (d.kind === 'right') {
       const end = Math.max(d.origStart + MIN_MS, d.origEnd + delta);
-      live.current.set(d.id, { startMs: d.origStart, endMs: end });
+      next = { id: d.id, startMs: d.origStart, endMs: end };
     } else {
       const len = d.origEnd - d.origStart;
       const start = Math.max(0, d.origStart + delta);
-      live.current.set(d.id, { startMs: start, endMs: start + len });
+      next = { id: d.id, startMs: start, endMs: start + len };
     }
-    force((n) => n + 1);
+    live.current = next;
+    setPreview(next);
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
@@ -73,9 +76,10 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
       onSeek(msFromEvent(e.clientX));
       return;
     }
-    const v = live.current.get(d.id);
-    live.current.delete(d.id);
-    if (!v) return;
+    const v = live.current;
+    live.current = null;
+    setPreview(null);
+    if (!v || v.id !== d.id) return;
     if (d.kind === 'move') onMove(d.id, Math.round(v.startMs), Math.round(v.endMs));
     else onResize(d.id, Math.round(v.startMs), Math.round(v.endMs));
   };
@@ -120,7 +124,7 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
           </div>
           {/* segmentos */}
           {segments.map((s) => {
-            const ov = live.current.get(s.id);
+            const ov = preview?.id === s.id ? preview : undefined;
             const start = ov?.startMs ?? s.startMs;
             const end = ov?.endMs ?? s.endMs;
             const sel = s.id === selectedId;

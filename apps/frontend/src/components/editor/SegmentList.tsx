@@ -19,47 +19,51 @@ interface Props {
   onAction: (id: string, action: SegmentAction) => void;
 }
 
+// Enquanto o campo está em edição, mostra o rascunho; fora dela, sempre o valor vindo do servidor.
 function TimeInput({ value, onCommit, label }: { value: number; onCommit: (v: number) => void; label: string }) {
-  const [text, setText] = useState(formatMs(value));
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(formatMs(value)); }, [value, editing]);
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? formatMs(value);
 
   const commit = () => {
-    setEditing(false);
-    const m = /^(?:(\d+):)?(\d{1,2})[.:](\d{1,3})$/.exec(text.trim());
-    if (m) {
-      const ms = (Number(m[1] ?? 0) * 60 + Number(m[2])) * 1000 + Number(m[3]);
-      if (Number.isFinite(ms) && ms !== value) onCommit(ms);
-      return;
-    }
-    setText(formatMs(value));
+    if (draft === null) return;
+    setDraft(null);
+    const m = /^(?:(\d+):)?(\d{1,2})[.:](\d{1,3})$/.exec(draft.trim());
+    if (!m) return;
+    const ms = (Number(m[1] ?? 0) * 60 + Number(m[2])) * 1000 + Number(m[3]);
+    if (Number.isFinite(ms) && ms !== value) onCommit(ms);
   };
 
   return (
     <input
       value={text}
       title={label}
-      onFocus={() => setEditing(true)}
-      onChange={(e) => setText(e.target.value)}
+      onFocus={() => setDraft(formatMs(value))}
+      onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { setText(formatMs(value)); setEditing(false); } }}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setDraft(null); }}
       className="w-[86px] rounded border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] text-zinc-500 hover:border-line focus:border-accent focus:bg-surface-2 focus:text-zinc-200"
     />
   );
 }
 
 function TextCell({ value, onCommit, placeholder }: { value: string; onCommit: (v: string) => void; placeholder: string }) {
-  const [text, setText] = useState(value);
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setText(value); }, [value, editing]);
+  const [draft, setDraft] = useState<string | null>(null);
+  // Esc dispara blur() na hora, antes do re-render: o cancelamento precisa ser visto pelo onBlur via ref.
+  const cancelled = useRef(false);
+  const text = draft ?? value;
   return (
     <textarea
       value={text}
       rows={Math.min(4, Math.max(1, Math.ceil(text.length / 40)))}
-      onFocus={() => setEditing(true)}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => { setEditing(false); if (text !== value) onCommit(text); }}
-      onKeyDown={(e) => { if (e.key === 'Escape') { setText(value); (e.target as HTMLElement).blur(); } }}
+      onFocus={() => { cancelled.current = false; setDraft(value); }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        const edited = draft;
+        setDraft(null);
+        if (!cancelled.current && edited !== null && edited !== value) onCommit(edited);
+        cancelled.current = false;
+      }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { cancelled.current = true; (e.target as HTMLElement).blur(); } }}
       placeholder={placeholder}
       className="w-full resize-none rounded border border-transparent bg-transparent px-1.5 py-1 text-sm text-zinc-200 hover:border-line focus:border-accent focus:bg-surface-2"
     />
@@ -72,9 +76,10 @@ export function SegmentList({ segments, selectedId, playheadMs, onSelect, onPatc
   const listRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
-  // Rola até o segmento selecionado quando muda.
+  // Rola até o segmento selecionado quando muda (selectedId é o gatilho; o efeito só lê a ref).
   useEffect(() => {
     selectedRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependência usada como gatilho
   }, [selectedId]);
 
   return (
