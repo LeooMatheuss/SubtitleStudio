@@ -80,7 +80,10 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
     currentTimeMs: () => Math.round(media().currentTime * 1000),
     play: () => void media().play(),
     pause: () => media().pause(),
-    toggle: () => { media().paused ? void media().play() : media().pause(); },
+    toggle: () => {
+      if (media().paused) void media().play();
+      else media().pause();
+    },
   }), []);
 
   const onTime = useCallback(() => {

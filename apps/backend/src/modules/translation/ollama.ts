@@ -54,7 +54,7 @@ ${numbered}`;
     const out: string[] = [];
     const map = new Map<number, string>();
     for (const raw of text.split('\n')) {
-      const m = /^\s*(\d+)[.).:\-]\s*(.+)$/.exec(raw.trim());
+      const m = /^\s*(\d+)[.).:-]\s*(.+)$/.exec(raw.trim());
       if (m) map.set(Number(m[1]), m[2]!.trim());
     }
     if (map.size === expected) {
@@ -62,7 +62,7 @@ ${numbered}`;
       return out;
     }
     // Fallback: se o modelo não numerou, usa as linhas não vazias em ordem.
-    const plain = text.split('\n').map((l) => l.replace(/^\s*\d+[.).:\-]\s*/, '').trim()).filter(Boolean);
+    const plain = text.split('\n').map((l) => l.replace(/^\s*\d+[.).:-]\s*/, '').trim()).filter(Boolean);
     return plain.length >= expected ? plain.slice(0, expected) : plain.concat(Array(expected - plain.length).fill(''));
   }
 
@@ -79,8 +79,8 @@ ${numbered}`;
     } catch (err) {
       // Cancelamento do usuário continua sendo AbortError; o resto vira mensagem legível.
       if (signal?.aborted) throw err;
-      if (timeout.aborted) throw new Error(`Ollama não respondeu em ${Math.round(this.timeoutMs / 1000)} s`);
-      throw new Error(`Não foi possível conectar ao Ollama em ${this.baseUrl}. Ele está em execução?`);
+      if (timeout.aborted) throw new Error(`Ollama não respondeu em ${Math.round(this.timeoutMs / 1000)} s`, { cause: err });
+      throw new Error(`Não foi possível conectar ao Ollama em ${this.baseUrl}. Ele está em execução?`, { cause: err });
     }
     if (!res.ok) throw new Error(`Ollama respondeu ${res.status}: ${await res.text().catch(() => '')}`);
     const data = (await res.json()) as OllamaGenerateResponse;

@@ -16,7 +16,7 @@ export const settingsSchema = z.object({
   translation: z.object({
     targetLanguage: languageCodeSchema.default('pt-BR'),
     provider: z.enum(['nllb', 'ollama']).default('nllb'),
-    ollamaModel: z.string().regex(/^[\w.:\/-]{1,100}$/).default('qwen2.5:3b'),
+    ollamaModel: z.string().regex(/^[\w.:/-]{1,100}$/).default('qwen2.5:3b'),
   }).prefault({}),
   subtitles: z.object({
     maxLines: z.number().int().min(1).max(4).default(DEFAULT_RULES.maxLines),

@@ -128,7 +128,10 @@ Trocar framework (Fastify, React, Vite, Tailwind), banco (SQLite) ou runtime de 
 - Proibido adicionar dependências que façam chamadas de rede em tempo de execução (telemetria, analytics).
 
 ### 4.8 Lint e formatação
-Não há ESLint, Prettier nem Ruff configurados. Até que DEVOPS-003 seja aprovado: siga o estilo existente (2 espaços, aspas simples, ponto e vírgula, vírgula final em multilinha no TS; PEP 8 com linhas ≤ 120 no Python) e não reformate arquivos inteiros em PRs funcionais.
+- **TS/React:** Oxlint (`.oxlintrc.json`, `npm run lint`). Categoria `correctness` = erro (bloqueia o CI); `suspicious` = aviso. O ESLint/typescript-eslint não foi adotado porque não suporta TypeScript 7 (dez/2026).
+- **Python:** Ruff (`workers/transcription/ruff.toml`, `npm run lint:worker`) com regras explícitas `E4/E7/E9/F/I/UP/B` — não depender dos padrões da versão.
+- Supressão só por linha, com motivo: `// oxlint-disable-next-line <regra> -- <motivo>`; `# noqa: <código>  <motivo>`. Rebaixar uma regra no arquivo de config exige registro no roadmap (hoje: `react/set-state-in-effect` e `react/refs`, ENG-009; `oxc/no-async-endpoint-handlers` desligada por ser específica do Express — o Fastify trata handlers `async`).
+- Não há formatador automático: siga o estilo existente (2 espaços, aspas simples, ponto e vírgula, vírgula final em multilinha no TS; PEP 8 com linhas ≤ 120 no Python) e não reformate arquivos inteiros em PRs funcionais. `ruff format` não é exigido (reformataria 3 arquivos).
 
 ## 5. Padrões de segurança
 
@@ -225,7 +228,7 @@ Frontend não possui testes automatizados.
 - **Cobertura:** não há meta numérica (não configurada). O critério é: todo caminho de domínio e todo bug corrigido coberto.
 
 ### 8.3 Critério mínimo de aprovação de qualquer mudança
-`npm run typecheck` ✔ · `npm test` ✔ · `npm run build` ✔ · pytest ✔ (se tocou o worker) · integração ✔ (se tocou o pipeline) · `npm audit --audit-level=high` sem achados (se mudou dependências) · documentação atualizada · nenhum arquivo proibido no diff. O CI (`.github/workflows/ci.yml`) executa os itens que não exigem modelos.
+`npm run typecheck` ✔ · `npm run lint` sem erros ✔ · `npm test` ✔ · `npm run build` ✔ · Ruff + pytest ✔ (se tocou o worker) · integração ✔ (se tocou o pipeline) · `npm audit --audit-level=high` sem achados (se mudou dependências) · documentação atualizada · nenhum arquivo proibido no diff. O CI (`.github/workflows/ci.yml`) executa os itens que não exigem modelos.
 
 ## 9. Git e GitHub
 

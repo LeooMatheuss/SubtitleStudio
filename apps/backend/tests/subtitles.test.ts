@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSourceCues } from '../src/modules/subtitles/segmenter.js';
-import { fixTiming, wrapText, cueTextForExport } from '../src/modules/subtitles/layout.js';
+import { fixTiming, wrapText } from '../src/modules/subtitles/layout.js';
 import { distributeTranslation, groupIntoUnits } from '../src/modules/subtitles/sentences.js';
 import { toSrt } from '../src/modules/subtitles/srt.js';
 import { toVtt } from '../src/modules/subtitles/vtt.js';

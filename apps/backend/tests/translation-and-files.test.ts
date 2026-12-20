@@ -13,7 +13,7 @@ const cue = (translatedText = ''): Cue => ({ startMs: 0, endMs: 1500, sourceText
 
 describe('Ollama (ENG-008)', () => {
   let server: http.Server | undefined;
-  afterEach(() => new Promise<void>((r) => { server?.closeAllConnections(); server ? server.close(() => r()) : r(); }));
+  afterEach(() => new Promise<void>((r) => { server?.closeAllConnections(); if (server) server.close(() => r()); else r(); }));
 
   const hangingServer = async () => {
     server = http.createServer(() => { /* nunca responde */ });

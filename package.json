@@ -2,7 +2,7 @@
   "name": "subtitle-studio",
   "version": "0.1.0",
   "private": true,
-  "description": "Plataforma local de transcri\u00e7\u00e3o, tradu\u00e7\u00e3o e legendagem autom\u00e1tica de v\u00eddeos",
+  "description": "Plataforma local de transcrição, tradução e legendagem automática de vídeos",
   "workspaces": [
     "apps/backend",
     "apps/frontend"
@@ -17,9 +17,14 @@
     "test:integration": "npm run test:integration -w apps/backend",
     "dev": "./scripts/dev.sh",
     "fixtures": "./scripts/fixtures.sh",
-    "backup": "./scripts/backup.sh"
+    "backup": "./scripts/backup.sh",
+    "lint": "oxlint -c .oxlintrc.json apps/backend/src apps/backend/tests apps/frontend/src",
+    "lint:worker": "workers/transcription/.venv/bin/ruff check workers/transcription"
   },
   "engines": {
     "node": ">=20.11"
+  },
+  "devDependencies": {
+    "oxlint": "^1.98.0"
   }
 }

@@ -268,6 +268,8 @@ seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
 npm test                    # backend (Vitest): domínio, rotas HTTP, fila — sem FFmpeg nem modelos
 npm run test:integration    # E2E real: upload → transcrição → tradução → SRT → edição
 npm run typecheck           # verificação de tipos (backend e frontend)
+npm run lint                # Oxlint (TS/React); só erros falham
+npm run lint:worker         # Ruff no worker Python (requer requirements-dev.txt no venv)
 workers/transcription/.venv/bin/python -m pytest workers/transcription/tests
 ```
 
@@ -290,8 +292,8 @@ O teste usa diretórios temporários (inclusive para `OUTPUT_DIR`) e não altera
 ### Integração contínua
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em PRs e na `main`:
-`npm ci`, typecheck, `npm test`, build, `npm audit --audit-level=high`, pytest e
-`pip-audit`. O E2E real continua local (exige modelos e FFmpeg com libass).
+`npm ci`, typecheck, lint (Oxlint), `npm test`, build, `npm audit --audit-level=high`,
+Ruff, pytest e `pip-audit`. O E2E real continua local (exige modelos e FFmpeg com libass).
 
 ## Backup
 

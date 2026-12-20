@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeAssText, toAss, toAssColor, toAssTime } from '../src/modules/export/ass.js';
+import { toAss, toAssColor, toAssTime } from '../src/modules/export/ass.js';
 import { DEFAULT_SUBTITLE_STYLE } from '../src/database/types.js';
 import { DEFAULT_RULES, type Cue } from '../src/modules/subtitles/types.js';
 

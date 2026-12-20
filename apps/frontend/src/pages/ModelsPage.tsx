@@ -1,12 +1,11 @@
 import { CheckCircle2, Cpu, Download } from 'lucide-react';
 import { api } from '../services/api';
-import { usePoll, formatBytes } from '../hooks';
+import { usePoll } from '../hooks';
 import { ProgressBar } from '../components/ProgressBar';
 import type { ModelInfo } from '../types';
 
-function ModelCard({ model, kind, downloading, onDownload }: {
+function ModelCard({ model, downloading, onDownload }: {
   model: ModelInfo;
-  kind: 'whisper' | 'translation';
   downloading?: { progress: number; status: string; error?: string };
   onDownload: () => void;
 }) {
@@ -64,7 +63,7 @@ export function ModelsPage() {
         <div className="space-y-2">
           {(data?.whisper ?? []).map((m) => (
             <ModelCard
-              key={m.id} model={m} kind="whisper"
+              key={m.id} model={m}
               downloading={downloads.get(`whisper:${m.id}`)}
               onDownload={() => void api.downloadModel('whisper', m.id).then(refresh, refresh)}
             />
@@ -77,7 +76,7 @@ export function ModelsPage() {
         <div className="space-y-2">
           {(data?.translation ?? []).map((m) => (
             <ModelCard
-              key={m.id} model={m} kind="translation"
+              key={m.id} model={m}
               downloading={downloads.get(`translation:${m.id}`)}
               onDownload={() => void api.downloadModel('translation', m.id).then(refresh, refresh)}
             />

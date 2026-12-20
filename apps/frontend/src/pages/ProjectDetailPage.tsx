@@ -12,7 +12,7 @@ import { Timeline } from '../components/editor/Timeline';
 import { SegmentList, type SegmentAction } from '../components/editor/SegmentList';
 import { StylePanel } from '../components/editor/StylePanel';
 import { SearchReplace } from '../components/editor/SearchReplace';
-import type { Segment, SubtitleStyle } from '../types';
+import type { SubtitleStyle } from '../types';
 
 type SaveState = 'idle' | 'saving' | 'saved';
 

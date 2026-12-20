@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from adapters.protocol import WorkerError
 
@@ -79,8 +79,9 @@ def _dir_size(path: Path) -> int:
 
 
 def download_model(models_dir: Path, kind: str, name: str, progress: Callable[[float, str], None]) -> dict:
-    from huggingface_hub import snapshot_download
     import threading
+
+    from huggingface_hub import snapshot_download
 
     if kind == "whisper":
         if name not in WHISPER_MODELS:
@@ -113,7 +114,7 @@ def download_model(models_dir: Path, kind: str, name: str, progress: Callable[[f
     watcher.start()
     try:
         snapshot_download(repo_id=repo, revision=revision, local_dir=str(target), allow_patterns=patterns)
-    except Exception as exc:  # noqa: BLE001 - erro de rede/HF repassado ao usuário
+    except Exception as exc:  # erro de rede/HF repassado ao usuário
         raise WorkerError("download_failed", f"Falha ao baixar o modelo {name}: {exc}") from exc
     finally:
         done.set()

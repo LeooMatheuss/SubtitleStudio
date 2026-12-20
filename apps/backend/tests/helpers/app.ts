@@ -28,9 +28,10 @@ export interface TestApp {
  * Monta o servidor na MESMA ordem de src/index.ts (buildServer antes do QueueRunner),
  * com SQLite em memória e STORAGE_DIR/OUTPUT_DIR temporários. O loop da fila não é iniciado.
  */
-export function createTestApp(env: Record<string, string> = {}): TestApp {
+export function createTestApp(env: Record<string, string> = {}, opts: { frontendDist?: string } = {}): TestApp {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-test-'));
   const config = loadConfig({ STORAGE_DIR: tmp, OUTPUT_DIR: path.join(tmp, 'out'), LOG_LEVEL: 'silent', ...env });
+  if (opts.frontendDist) config.paths.frontendDist = opts.frontendDist;
   for (const dir of [config.paths.projects, config.paths.temporary, config.paths.output]) fs.mkdirSync(dir, { recursive: true });
   const db = createDatabase(':memory:');
   const settings = new SettingsService(db.settings);
@@ -42,7 +43,7 @@ export function createTestApp(env: Record<string, string> = {}): TestApp {
 
   const call: TestApp['call'] = (opts) => app.inject({
     ...opts,
-    headers: { host: 'localhost:3000', ...(opts.headers ?? {}) },
+    headers: { host: 'localhost:3000', ...opts.headers },
   });
 
   const createProject = (patch: Partial<ProjectCreate> = {}): Project => {

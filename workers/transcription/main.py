@@ -12,7 +12,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from adapters.protocol import ProgressReporter, WorkerError, emit_error, emit_result, log, read_request  # noqa: E402
+from adapters.protocol import (
+    ProgressReporter,
+    WorkerError,
+    emit_error,
+    emit_result,
+    log,
+    read_request,
+)
 
 
 def run(request: dict) -> object:

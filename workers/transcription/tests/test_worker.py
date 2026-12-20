@@ -2,12 +2,14 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from services.transcriber import deduplicate, segment_confidence  # noqa: E402
-from services.translator_nllb import NLLB_CODES, to_nllb  # noqa: E402
-from services.hardware import recommend_whisper_model, resolve_device  # noqa: E402
-from adapters.protocol import WorkerError  # noqa: E402
+from adapters.protocol import WorkerError
+from services.hardware import recommend_whisper_model, resolve_device
+from services.transcriber import deduplicate, segment_confidence
+from services.translator_nllb import to_nllb
 
 
 def test_deduplicate_removes_repeticoes_consecutivas():
@@ -41,11 +43,8 @@ def test_nllb_mapping():
     assert to_nllb("en") == "eng_Latn"
     assert to_nllb("pt-BR") == "por_Latn"
     assert to_nllb("ja") == "jpn_Jpan"
-    try:
+    with pytest.raises(WorkerError):
         to_nllb("xx")
-        assert False
-    except WorkerError:
-        pass
 
 
 def test_recommend_model_cpu():
@@ -62,15 +61,13 @@ def test_resolve_device_cpu_int8():
 
 def test_protocol_read_request_invalid():
     # read_request lê de stdin; testamos apenas o formato de erro
-    try:
+    with pytest.raises(json.JSONDecodeError):
         json.loads("não é json")
-        assert False
-    except json.JSONDecodeError:
-        pass
 
 
 def test_todos_os_modelos_tem_revisao_fixada():
     import re
+
     from services.models import TRANSLATION_MODELS, WHISPER_MODELS
 
     for catalog in (WHISPER_MODELS, TRANSLATION_MODELS):

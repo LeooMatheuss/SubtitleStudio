@@ -27,6 +27,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      # DEVOPS-003: só erros falham; avisos (regras "suspicious") ficam visíveis no log
+      - run: npm run lint
       - run: npm test
       - run: npm run build
       # Falha só com achados altos/críticos; moderados ficam registrados no roadmap (SEC-004).
@@ -44,5 +46,6 @@ jobs:
           cache: pip
           cache-dependency-path: workers/transcription/requirements*.txt
       - run: pip install -r workers/transcription/requirements-dev.txt
+      - run: ruff check workers/transcription
       - run: python -m pytest workers/transcription/tests
       - run: pip install pip-audit && pip-audit --progress-spinner off

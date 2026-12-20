@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from adapters.protocol import WorkerError, log
 from services.hardware import default_threads, resolve_device
@@ -71,7 +71,7 @@ def transcribe(params: dict, models_dir: Path, progress: Callable[..., None]) ->
     log(f"model={model_name} device={device} compute={compute_type} threads={threads} lang={language or 'auto'}")
     try:
         model = WhisperModel(str(model_path), device=device, compute_type=compute_type, cpu_threads=threads)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise WorkerError("model_load_failed", f"Falha ao carregar o modelo: {exc}") from exc
 
     segments_iter, info = model.transcribe(

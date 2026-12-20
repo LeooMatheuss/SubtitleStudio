@@ -34,8 +34,6 @@ export function groupIntoUnits(cues: Cue[]): Cue[][] {
   return units;
 }
 
-const joinUnit = (unit: Cue[]) => unit.map((c) => c.sourceText.trim()).join(' ').replace(/\s+/g, ' ');
-
 function splitPreserving(text: string): string[] {
   const parts = text.split(/\s+/).filter(Boolean);
   return parts;

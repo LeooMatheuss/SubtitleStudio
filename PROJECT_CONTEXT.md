@@ -75,7 +75,7 @@ Versões **instaladas** (via `npm ls` / `pip list` em 2026-12-20). Ranges declar
 |---|---|---|
 | Runtime | Node.js | 22.23.5 local; `engines` exige `>=20.11`; `install.sh` exige ≥ 20 |
 | Linguagem | TypeScript (strict, `noUncheckedIndexedAccess`) | 7.0.2 |
-| API | Fastify / @fastify/multipart / @fastify/static | 5.12.7 / 10.1.6 / 10.1.7 |
+| API | Fastify / @fastify/multipart / @fastify/static | 5.12.7 / 10.1.6 / 11.0.0 |
 | Validação | Zod | 4.6.7 |
 | Banco | better-sqlite3 (SQLite, WAL) | 13.0.3 |
 | Config | dotenv | 18.0.9 |
@@ -90,7 +90,7 @@ Versões **instaladas** (via `npm ls` / `pip list` em 2026-12-20). Ranges declar
 | Mídia | FFmpeg/ffprobe com libass | 8.0.1 local (README: ≥ 5) |
 | Opcional | Ollama (LLM local) | externo, não instalado pelo projeto |
 
-CI: GitHub Actions (`.github/workflows/ci.yml`). Não existem: Docker, linter/formatter configurado (ESLint, Prettier, Ruff), ORM, cache externo, fila externa, autenticação.
+CI: GitHub Actions (`.github/workflows/ci.yml`). Lint: Oxlint (TS/React) e Ruff (Python); sem formatador automático. Não existem: Docker, ORM, cache externo, fila externa, autenticação.
 
 ## 5. Arquitetura do sistema
 
@@ -344,7 +344,7 @@ Recomendações de mudança **não** estão nesta tabela; ficam no roadmap até 
 ## 13. Restrições e limitações
 
 - **Plataforma:** apenas Linux testado (`xdg-open`, scripts bash, caminhos POSIX). Windows/macOS **[não verificado]**.
-- **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. 2 vulnerabilidades moderadas aceitas em `glob`/`minimatch` (via `@fastify/static`) — SEC-005.
+- **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. `npm audit` e `pip-audit` sem achados (2026-12-20).
 - **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial; o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
 - **Desempenho:** modelo carregado a cada job; concorrência máx. 4 (padrão 1); upload limitado a 10 GB/arquivo; respostas Range limitadas a 8 MB.
 - **Robustez:** estado de downloads de modelo é só em memória (perdido ao reiniciar; download não cancelável); jobs `export` não têm nova tentativa automática (o usuário refaz com **Salvar vídeo**).

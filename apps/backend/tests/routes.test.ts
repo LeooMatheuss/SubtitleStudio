@@ -294,3 +294,36 @@ describe('diagnóstico com cache (PERF-001)', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('frontend estático e fallback SPA (@fastify/static 11)', () => {
+  let t: TestApp;
+  let dist: string;
+  beforeEach(() => {
+    dist = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-dist-'));
+    fs.mkdirSync(path.join(dist, 'assets'));
+    fs.writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Subtitle Studio</title>');
+    fs.writeFileSync(path.join(dist, 'assets', 'app.js'), 'console.log(1)');
+    fs.writeFileSync(path.join(dist, '.env'), 'SEGREDO=nao-servir');
+    t = createTestApp({}, { frontendDist: dist });
+  });
+  afterEach(async () => {
+    await t.close();
+    fs.rmSync(dist, { recursive: true, force: true });
+  });
+
+  it('serve index, assets e rotas do React; /api inexistente segue 404 JSON', async () => {
+    expect((await t.call({ method: 'GET', url: '/' })).body).toContain('Subtitle Studio');
+    expect((await t.call({ method: 'GET', url: '/assets/app.js' })).body).toBe('console.log(1)');
+    const spa = await t.call({ method: 'GET', url: '/projetos/123' });
+    expect(spa.statusCode).toBe(200);
+    expect(spa.body).toContain('Subtitle Studio');
+    const api = await t.call({ method: 'GET', url: '/api/nada' });
+    expect(api.statusCode).toBe(404);
+    expect(api.json().error).toBe('not_found');
+  });
+
+  it('nunca entrega arquivos que começam com ponto', async () => {
+    const res = await t.call({ method: 'GET', url: '/.env' });
+    expect(res.body).not.toContain('SEGREDO');
+  });
+});

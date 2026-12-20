@@ -10,7 +10,7 @@ const downloads = new Map<string, DownloadState>();
 
 const downloadSchema = z.object({
   kind: z.enum(['whisper', 'translation']),
-  id: z.string().regex(/^[\w.\-]{1,60}$/),
+  id: z.string().regex(/^[\w.-]{1,60}$/),
 });
 
 /** Cada consulta ao diagnóstico inicia o worker Python e o FFmpeg: reaproveita por este tempo (PERF-001). */

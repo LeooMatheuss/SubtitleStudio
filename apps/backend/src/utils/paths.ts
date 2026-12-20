@@ -33,6 +33,7 @@ export function sanitizeDisplayName(filename: string, fallback = 'arquivo'): str
   const base = path.basename(filename.replace(/\\/g, '/'));
   const cleaned = base
     .normalize('NFC')
+    // oxlint-disable-next-line no-control-regex -- remover caracteres de controle é o objetivo
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '_')
     .replace(/^\.+/, '')
     .trim()

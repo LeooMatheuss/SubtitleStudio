@@ -12,6 +12,7 @@ Antes de qualquer tarefa relevante, leia: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.m
 
 ## Comandos
 - Typecheck: `npm run typecheck` (raiz)
+- Lint: `npm run lint` (Oxlint — o typescript-eslint ainda não suporta TypeScript 7) e `npm run lint:worker` (Ruff, config em `workers/transcription/ruff.toml`)
 - Testes: `npm test` (backend, sem FFmpeg/modelos), `npm run test:integration` (E2E real; `npm run fixtures` prepara a mídia, `REQUIRE_E2E=1` impede o skip), `workers/transcription/.venv/bin/python -m pytest workers/transcription/tests`
 - Testes de rota: use `tests/helpers/app.ts` (mesmo wiring de `src/index.ts`)
 - Backup: `npm run backup`

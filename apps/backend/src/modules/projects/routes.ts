@@ -155,7 +155,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     assertValidId(id);
     const project = db.projects.get(id);
     if (!project) throw notFound('Projeto');
-    const m = /^(.+)\.([a-zA-Z\-]+)\.(srt|vtt)$/i.exec(file);
+    const m = /^(.+)\.([a-zA-Z-]+)\.(srt|vtt)$/i.exec(file);
     if (!m) throw badRequest('Arquivo inválido');
     const kind = m[2]!.toLowerCase() === project.targetLanguage.toLowerCase() ? 'translated' : 'original';
     const format = m[3]!.toLowerCase();

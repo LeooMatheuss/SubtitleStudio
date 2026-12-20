@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from adapters.protocol import WorkerError, log
 from services.hardware import default_threads, resolve_device
@@ -72,7 +72,7 @@ def translate(params: dict, models_dir: Path, progress: Callable[..., None]) -> 
             repetition_penalty=1.1,
             no_repeat_ngram_size=4,
         )
-        for original, r in zip(chunk, out):
+        for original, r in zip(chunk, out, strict=True):
             hyp = r.hypotheses[0]
             if hyp and hyp[0] == tgt:
                 hyp = hyp[1:]

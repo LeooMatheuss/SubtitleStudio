@@ -29,8 +29,6 @@ export function wrapText(text: string, rules: SubtitleRules): string {
   return lines.join('\n');
 }
 
-const cps = (text: string, durationMs: number) => (text.replace(/\n/g, ' ').length / Math.max(1, durationMs)) * 1000;
-
 /**
  * Ajusta tempos: sem sobreposição, duração mínima, gap mínimo.
  * Nunca antecipa o início (a fala manda); só estica o fim quando há espaço.
