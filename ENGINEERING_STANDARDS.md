@@ -108,7 +108,7 @@ Trocar framework (Fastify, React, Vite, Tailwind), banco (SQLite) ou runtime de 
 
 ### 4.4 Erros
 - Backend: lance `AppError(status, code, message)` (ou `badRequest`/`notFound`). `code` em `snake_case` estável; `message` em PT-BR, sem caminhos internos ou stack.
-- O handler global em `server.ts` é o único lugar que formata erros HTTP. Erros ≥ 500 são logados e retornam mensagem genérica.
+- O handler global em `server.ts` é o único lugar que formata erros HTTP. Erros ≥ 500 são logados e retornam mensagem genérica **e código genérico** (`internal_error`), sem repassar códigos de bibliotecas. (lacuna: ENG-005 — hoje o `code` de erros não-`AppError`, como `SQLITE_ERROR`, vai para o campo `error`.)
 - Rotas **NÃO DEVEM** responder erro com HTTP 2xx. (lacuna: ENG-005 — `/api/models/download`)
 - Recurso inexistente **DEVE** resultar em 404, não 500. (lacuna: ENG-005 — `PATCH /api/segments/:id`)
 
@@ -192,7 +192,7 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 | Autenticação / autorização | Inexistentes (ver §5) |
 | Paginação | `limit`/`offset`; resposta `{ items, total }` |
 | Rate limiting | Não aplicado (uso local). Obrigatório antes de qualquer exposição de rede |
-| Erros | `{ error: code, message }`, status HTTP correto (400 validação, 404 inexistente, 409 conflito de estado, 5xx interno) |
+| Erros | `{ error: code, message }`, status HTTP correto (400 validação, 404 inexistente, 409 conflito de estado, 5xx interno). (lacuna: ENG-005 — `already_queued` responde 400; `api.ts` trata qualquer status ≥ 400 de forma genérica, então a troca para 409 não exige mudança na UI) |
 | Idempotência | Enfileirar é idempotente por projeto (`already_queued`). Etapas do pipeline são idempotentes por artefato. Novas ações que disparam jobs **DEVEM** manter essa garantia |
 | Limites | `bodyLimit` 64 KB para JSON; uploads limitados por `MAX_UPLOAD_MB`/`MAX_BATCH_FILES` |
 | Webhooks | Não aplicáveis |
@@ -343,4 +343,4 @@ Uma mudança está conforme quando **todas** as respostas aplicáveis forem "sim
 
 | Data | Regra | Desvio | Justificativa | Aprovado por |
 |---|---|---|---|---|
-| — | — | Nenhum desvio aprovado registrado até 2026-12-20 | — | — |
+| — | — | Nenhum desvio aprovado registrado até 2026-12-20 (revalidado sobre `e9507c3`) | — | — |

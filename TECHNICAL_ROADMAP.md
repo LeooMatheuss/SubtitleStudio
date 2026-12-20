@@ -9,7 +9,7 @@
 
 **Objetivo.** Centralizar problemas, riscos, dívida técnica e melhorias do projeto, com prioridade, dependências e critérios de aceite verificáveis.
 
-**Situação atual (2026-12-20, commit `c2c0fd5`).** O pipeline principal (importar → transcrever → traduzir → editar → salvar vídeo) funciona e é coberto por testes unitários (40 Vitest + 7 pytest, todos verdes) e por um teste E2E real que depende de fixture e modelos locais. Foram encontrados um defeito funcional reproduzido (tela de Fila — corrigido em ENG-001), uma falha de validação com escrita de arquivo fora do diretório previsto, configurações sem efeito, ausência de CI/lint e higiene de repositório (saídas de teste versionadas).
+**Situação atual (2026-12-20; investigação sobre `c2c0fd5`, revalidada sobre `e9507c3`).** O pipeline principal (importar → transcrever → traduzir → editar → salvar vídeo) funciona e é coberto por testes unitários (42 Vitest + 7 pytest, todos verdes na revalidação; `npm run typecheck` sem erros) e por um teste E2E real que depende de fixture e modelos locais. Foram encontrados um defeito funcional reproduzido (tela de Fila — corrigido em ENG-001), uma falha de validação com escrita de arquivo fora do diretório previsto, configurações sem efeito, ausência de CI/lint e higiene de repositório (saídas de teste versionadas).
 
 **Aprovações:** apenas ENG-001 foi aprovado (e concluído). Os demais itens foram registrados como **Recomendada** a partir desta investigação. Um item só passa a **Aprovada** por decisão explícita do responsável pelo projeto, registrada na coluna Status com a data.
 
@@ -41,14 +41,15 @@ Categorias: `ENG` engenharia/funcional · `SEC` segurança · `DB` dados · `TES
 ### Problemas comprovados
 | ID | Resumo | Como foi comprovado |
 |---|---|---|
-| ENG-005 | `PATCH /api/segments/<id inexistente>` → 500; `/api/models/download` devolve erro com HTTP 200 | 500 reproduzido; o resto por leitura de código |
-| SEC-001 | `targetLanguage` aceito como string livre (≤ 10) e usado em `path.join` para gravar SRT/VTT | Leitura de código (`projects/routes.ts`, `queue/runner.ts`); não explorado |
+| ENG-005 | Erros fora do contrato: 500 para segmento inexistente, `sort` inválido e `/api/models/download` sem corpo; erro com HTTP 200; `SQLITE_ERROR` exposto | Reproduzido com `app.inject` (revalidação 2026-12-20) |
+| SEC-001 | `targetLanguage` aceito como string livre (≤ 10) e usado em `path.join` para gravar SRT/VTT | `POST …/process` com `../../../x` → 200 e valor gravado nas opções do job (reproduzido); escrita do arquivo fora do diretório não executada, deduzida de `runner.writeSubtitleFiles` |
+| SEC-002 (parcial) | `Host` ausente e `Origin` de outro site aceitos | Reproduzido com `app.inject`; ataque real via navegador não testado |
 | ENG-004 | Idioma de origem/destino padrão, `conditionOnPreviousText` e `pauseOnLowMemoryMb` não têm efeito | Leitura de código (nenhum consumidor) |
 | DEVOPS-002 | `Meus Projetos/` versionado e fora do `.gitignore`; teste E2E escreve nessa pasta | `git ls-files`; teste não define `OUTPUT_DIR` |
 | DOC-001 | README com informações inconsistentes | Leitura |
 
 ### Riscos potenciais (não reproduzidos)
-ENG-003 (rejeição não tratada ao excluir projeto em processamento), SEC-002 (ausência de checagem de `Origin`/CSRF; `Host` vazio aceito), SEC-003 (modelos sem revisão fixada), SEC-004 (dependências sem auditoria), ENG-008 (Ollama sem timeout).
+ENG-003 (rejeição não tratada ao excluir projeto em processamento), SEC-002 (exploração CSRF a partir de uma página web real), SEC-003 (modelos sem revisão fixada), SEC-004 (dependências sem auditoria), ENG-008 (Ollama sem timeout).
 
 ### Dívida técnica
 TEST-001, TEST-002, DEVOPS-001, DEVOPS-003, ENG-006, ENG-007, PERF-001, PERF-002, DB-001 — inventário em §7.
@@ -116,15 +117,15 @@ Todos registrados em **2026-12-20**, status **Recomendada**, data de conclusão 
 
 ### ENG-005 — Uniformizar o contrato de erros da API
 - **Categoria:** ENG · **Prioridade:** P2 · **Complexidade:** B
-- **Descrição:** (a) `PATCH /api/segments/:id` inexistente → 500 (reproduzido); (b) `POST /api/models/download` responde `{ error }` com 200; (c) `GET /api/projects?sort=<inválido>` gera `ORDER BY undefined` → 500 (deduzido); (d) `PATCH` de segmento aceita `endMs < startMs`; (e) `/api/models/download` não usa Zod.
+- **Descrição:** (a) `PATCH /api/segments/:id` inexistente → 500 (reproduzido); (b) `POST /api/models/download` responde `{ error }` com 200 (reproduzido); (c) `GET /api/projects?sort=<inválido>` gera `ORDER BY undefined` → 500 (reproduzido); (d) `PATCH` de segmento aceita `endMs < startMs`; (e) `/api/models/download` não usa Zod e, sem corpo, lança `TypeError` → 500 (reproduzido); (f) o handler global repassa o `code` de erros internos no campo `error` (ex.: `"SQLITE_ERROR"`, reproduzido em (c)); (g) `already_queued` responde 400, enquanto o padrão prevê 409 para conflito de estado.
 - **Benefício:** UI consegue tratar erros corretamente; conformidade com ENGINEERING_STANDARDS §4.4/§7.
-- **Módulos:** `projects/routes.ts`, `system/routes.ts`, `database/sqlite.ts`.
-- **Critérios de aceite:** (a) 404; (b) 400 com `{ error, message }`; (c) 400 ou fallback para ordenação padrão; (d) 400; (e) schema Zod.
+- **Módulos:** `projects/routes.ts`, `system/routes.ts`, `database/sqlite.ts`, `server.ts`.
+- **Critérios de aceite:** (a) 404; (b) 400 com `{ error, message }`; (c) 400 ou fallback para ordenação padrão; (d) 400; (e) schema Zod e 400 sem corpo; (f) respostas 5xx sempre com `error: "internal_error"`; (g) 409 (ou decisão registrada de manter 400, ajustando o padrão).
 - **Validação:** testes de rota para cada caso.
 
 ### SEC-002 — Endurecer a proteção da API local (Origin/CSRF e Host ausente)
 - **Categoria:** SEC · **Prioridade:** P2 (passa a P0 antes de qualquer `HOST` diferente de loopback) · **Complexidade:** M
-- **Descrição:** a única barreira é o bind em `127.0.0.1` + validação de `Host`. Uma página web aberta no navegador do usuário pode enviar requisições "simples" (sem preflight) ao loopback — por exemplo `multipart/form-data` para `POST /api/uploads` ou `POST` sem corpo para ações — com `Host: 127.0.0.1:3000`, que é aceito. Requisições sem `Host` também passam (`if (host && …)`, verificado). **Exploração não testada.**
+- **Descrição:** a única barreira é o bind em `127.0.0.1` + validação de `Host`. Uma página web aberta no navegador do usuário pode enviar requisições "simples" (sem preflight) ao loopback — por exemplo `multipart/form-data` para `POST /api/uploads` ou `POST` sem corpo para ações — com `Host: 127.0.0.1:3000`, que é aceito. Requisições sem `Host` também passam (`if (host && …)`). Revalidação 2026-12-20 com `app.inject`: `Host` vazio → 200 em `/api/health`; `POST /api/queue/pause` com `Origin: https://evil.example` → 200. **Exploração a partir de um navegador real não testada.**
 - **Benefício:** impede que sites terceiros disparem uploads, processamento, cancelamentos ou exclusões em lote (`DELETE` exige preflight; os `POST` não necessariamente).
 - **Dependências:** nenhuma; pré-requisito de qualquer exposição de rede ou SaaS (FEAT-005).
 - **Módulos:** `server.ts`, `frontend/services/api.ts` (se adotar cabeçalho customizado).
@@ -294,7 +295,7 @@ flowchart LR
 
 | ID | Título | Data de conclusão | Evidência de validação |
 |---|---|---|---|
-| ENG-001 | Corrigir rotas da fila que retornam 500 | 2026-12-20 | `queue/routes.ts` passou a acessar `ctx.queue` de forma preguiçosa. Novo `apps/backend/tests/queue-routes.test.ts` (2 testes, wiring idêntico a `src/index.ts`): falhava com 500 antes da correção e passa depois. `npm run typecheck` ✔; `npm test` 42/42 ✔. Verificação manual com servidor isolado (porta 3999, `STORAGE_DIR` temporário): `GET /api/queue` 200, pausar/retomar via API e pelo botão da tela `/fila` refletidos na UI. Não versionado (sem commit) |
+| ENG-001 | Corrigir rotas da fila que retornam 500 | 2026-12-20 | `queue/routes.ts` passou a acessar `ctx.queue` de forma preguiçosa. Novo `apps/backend/tests/queue-routes.test.ts` (2 testes, wiring idêntico a `src/index.ts`): falhava com 500 antes da correção e passa depois. `npm run typecheck` ✔; `npm test` 42/42 ✔. Verificação manual com servidor isolado (porta 3999, `STORAGE_DIR` temporário): `GET /api/queue` 200, pausar/retomar via API e pelo botão da tela `/fila` refletidos na UI. Versionado no commit `e9507c3`; revalidado em 2026-12-20 (`npm test` 42/42 ✔) |
 
 Funcionalidades já existentes antes deste roadmap (Fases 1–2 e burn-in da Fase 3 do README) estão descritas no PROJECT_CONTEXT §3 e não são reregistradas aqui.
 
@@ -312,8 +313,8 @@ Indicadores medidos por comando reprodutível — sem metas numéricas artificia
 |---|---|---|---|
 | Vulnerabilidades | Itens SEC abertos por prioridade; achados altos/críticos de auditoria | Este documento; `npm audit`, `pip-audit` | 4 SEC abertos; auditoria não executada |
 | Dívida técnica | Itens abertos em §7 | Este documento | 10 |
-| Testes | Testes passando; suites que rodam em clone limpo sem recursos locais | `npm test`, pytest, integração | 40 Vitest + 7 pytest verdes; E2E depende de fixture local; 0 testes de rota isolados; 0 testes de frontend |
-| Confiabilidade | Rotas que retornam 5xx para entrada inválida/inexistente; bugs reproduzidos abertos | Testes de rota (TEST-002) | ≥ 3 rotas conhecidas (ENG-001, ENG-005) |
+| Testes | Testes passando; suites que rodam em clone limpo sem recursos locais | `npm test`, pytest, integração | 40 Vitest + 7 pytest verdes antes de ENG-001; 42 Vitest após (`e9507c3`); E2E depende de fixture local; 1 arquivo de teste de rota (`queue-routes.test.ts`); 0 testes de frontend |
+| Confiabilidade | Rotas que retornam 5xx para entrada inválida/inexistente; bugs reproduzidos abertos | Testes de rota (TEST-002) | 3 rotas com 5xx reproduzido (ENG-005 a, c, e); ENG-001 resolvido |
 | Performance | Tempo do pipeline completo no fixture `jfk.mp4` (modelo `small`, CPU) | `npm run test:integration` (duração) | Não medido nesta investigação |
 | Manutenibilidade | Violações das regras de camada (§3.2 do ENGINEERING_STANDARDS) | `grep child_process`, revisão | 1 (`open-folder`) |
 | Cobertura documental | Rotas no código ausentes da tabela do README; divergências DOC abertas | Revisão | README cobre todas as rotas; DOC-001 aberto |

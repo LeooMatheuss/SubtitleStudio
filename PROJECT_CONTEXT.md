@@ -3,7 +3,7 @@
 > **Responde:** "O que estamos construindo e como funciona atualmente?"
 > Referência descritiva. Normas de engenharia: [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md). Problemas e evolução: [TECHNICAL_ROADMAP.md](TECHNICAL_ROADMAP.md).
 >
-> **Base de evidências:** commit `c2c0fd5` (branch `main`), investigação de 2026-12-20. Tudo o que está aqui foi confirmado no código, salvo quando marcado como **[não verificado]**.
+> **Base de evidências:** investigação inicial sobre o commit `c2c0fd5` e revalidação sobre `e9507c3` (branch `main`), ambas em 2026-12-20. Tudo o que está aqui foi confirmado no código, salvo quando marcado como **[não verificado]**. Na revalidação, os comportamentos de API da §9 foram reproduzidos com `app.inject` em banco `:memory:` (sem tocar `storage/` nem `Meus Projetos/`).
 
 ---
 
@@ -146,7 +146,7 @@ flowchart LR
 | `docs/adr/` | ADRs 0001–0005 (decisões vigentes) |
 | `docs/assets/logo.svg` | Identidade visual provisória |
 | `storage/` | Dados de runtime (DB, projetos, temporários, modelos). Só os `.gitkeep` são versionados |
-| `tests/fixtures/` | Mídia de teste (`jfk.mp4`, `jfk.flac`) — **ignorada pelo Git**; precisa ser obtida manualmente |
+| `tests/fixtures/` | Mídia de teste (`jfk.mp4`, `jfk.flac`) — **ignorada pelo Git**; presente na máquina do desenvolvedor, mas um clone novo precisa obtê-la manualmente (TEST-001) |
 | `Meus Projetos/` | Pasta de saída padrão (`OUTPUT_DIR`). **Atualmente contém 3 projetos de teste versionados** (ver DEVOPS-002) |
 | `.env.example` | Modelo de configuração (sem segredos) |
 | `AGENTS.md` | Notas curtas para agentes (stack, comandos, convenções) |
@@ -251,9 +251,12 @@ erDiagram
 
 | Rota | Observação |
 |---|---|
-| `POST /api/models/download` | Erros de validação retornam **HTTP 200** com `{ error }` (fora do contrato) |
-| `PATCH /api/segments/:id` | Segmento inexistente → 500 em vez de 404; não valida `startMs < endMs` |
-| `GET /api/projects?sort=` | Valor fora de `created_desc|created_asc|name|duration` gera SQL inválido → 500 **[deduzido do código]** |
+| `POST /api/models/download` | Erros de validação retornam **HTTP 200** com `{ error }` (fora do contrato); requisição sem corpo → 500 (reproduzido) |
+| `PATCH /api/segments/:id` | Segmento inexistente → 500 em vez de 404 (reproduzido); não valida `startMs < endMs` |
+| `GET /api/projects?sort=` | Valor fora de `created_desc|created_asc|name|duration` gera `ORDER BY undefined` → 500 com `error: "SQLITE_ERROR"` (reproduzido; o handler global repassa o `code` de erros internos) |
+| `POST /api/projects/:id/process` | `sourceLanguage`/`targetLanguage` aceitam qualquer string ≤ 10 (ex.: `../../../x` → 200, gravado nas opções do job — reproduzido; a escrita do arquivo não foi executada). Ver SEC-001 |
+| `POST …/process` e `…/save` com job ativo | Respondem **400** `already_queued` (o padrão da API prevê 409 para conflito de estado) |
+| Todas as rotas | Requisição sem cabeçalho `Host` ou com `Origin` de outro site é aceita (reproduzido em `GET /api/health` e `POST /api/queue/pause`). Ver SEC-002 |
 
 **Integrações externas:**
 
