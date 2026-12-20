@@ -67,3 +67,22 @@ def test_protocol_read_request_invalid():
         assert False
     except json.JSONDecodeError:
         pass
+
+
+def test_todos_os_modelos_tem_revisao_fixada():
+    import re
+    from services.models import TRANSLATION_MODELS, WHISPER_MODELS
+
+    for catalog in (WHISPER_MODELS, TRANSLATION_MODELS):
+        for name, entry in catalog.items():
+            assert entry.get("repo"), name
+            assert re.fullmatch(r"[0-9a-f]{40}", entry.get("revision", "")), name
+
+
+def test_list_models_nao_expoe_repo_nem_revisao(tmp_path):
+    from services.models import list_models
+
+    out = list_models(tmp_path)
+    for item in out["whisper"] + out["translation"]:
+        assert "repo" not in item and "revision" not in item
+        assert item["installed"] is False

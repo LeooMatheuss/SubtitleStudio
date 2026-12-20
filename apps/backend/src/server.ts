@@ -24,6 +24,22 @@ export interface AppContext {
   log: FastifyInstance['log'];
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Sem cabeçalho Origin (curl, scripts locais, fetch do Node) a requisição é aceita: navegadores
+ * sempre o enviam em requisições de outra origem. Com Origin, o host precisa ser local e permitido.
+ */
+export function isAllowedOrigin(origin: string | undefined, allowedHosts: string[]): boolean {
+  if (origin === undefined) return true;
+  try {
+    const url = new URL(origin);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && allowedHosts.includes(url.hostname.toLowerCase());
+  } catch {
+    return false; // inclui "null" (iframes sandbox, file://)
+  }
+}
+
 export function buildServer(ctx: AppContext): FastifyInstance {
   const app = Fastify({
     logger: { level: ctx.config.logLevel },
@@ -32,11 +48,15 @@ export function buildServer(ctx: AppContext): FastifyInstance {
   });
   ctx.log = app.log;
 
-  // Proteção contra DNS rebinding: só aceita hosts locais configurados.
+  // Proteção contra DNS rebinding (Host) e contra requisições disparadas por outros sites
+  // abertos no navegador (Origin) — a API não tem autenticação e depende disso (SEC-002).
   app.addHook('onRequest', async (req, reply) => {
     const host = (req.headers.host ?? '').split(':')[0]!.toLowerCase();
-    if (host && !ctx.config.allowedHosts.includes(host)) {
+    if (!host || !ctx.config.allowedHosts.includes(host)) {
       return reply.code(403).send({ error: 'host_not_allowed', message: 'Acesso permitido apenas via localhost' });
+    }
+    if (!SAFE_METHODS.has(req.method) && !isAllowedOrigin(req.headers.origin, ctx.config.allowedHosts)) {
+      return reply.code(403).send({ error: 'origin_not_allowed', message: 'Requisição de outra origem recusada' });
     }
   });
 
@@ -56,11 +76,12 @@ export function buildServer(ctx: AppContext): FastifyInstance {
     }
     const anyErr = err as { statusCode?: number; code?: string; message?: string };
     const status = typeof anyErr.statusCode === 'number' ? anyErr.statusCode : 500;
-    if (status >= 500) req.log.error({ err }, 'erro interno');
-    return reply.code(status).send({
-      error: anyErr.code ?? 'internal_error',
-      message: status >= 500 ? 'Erro interno do servidor' : (anyErr.message ?? 'Erro'),
-    });
+    if (status >= 500) {
+      // Nunca repassar códigos/mensagens de bibliotecas (ex.: SQLITE_ERROR) ao cliente.
+      req.log.error({ err }, 'erro interno');
+      return reply.code(status).send({ error: 'internal_error', message: 'Erro interno do servidor' });
+    }
+    return reply.code(status).send({ error: anyErr.code ?? 'request_error', message: anyErr.message ?? 'Erro' });
   });
 
   registerUploadRoutes(app, ctx);

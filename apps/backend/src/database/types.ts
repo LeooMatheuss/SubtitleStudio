@@ -96,19 +96,6 @@ export interface Segment {
   reviewStatus: ReviewStatus;
 }
 
-export interface SegmentBatchResult {
-  segments: Segment[];
-  changed: number;
-}
-
-export interface SegmentRepositoryBatch {
-  batch(
-    projectId: string,
-    action: 'split' | 'merge' | 'delete' | 'insert' | 'shift' | 'replace',
-    params: Record<string, unknown>,
-  ): SegmentBatchResult;
-}
-
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 export type JobType = 'process' | 'export';

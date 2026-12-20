@@ -66,7 +66,7 @@ export function ModelsPage() {
             <ModelCard
               key={m.id} model={m} kind="whisper"
               downloading={downloads.get(`whisper:${m.id}`)}
-              onDownload={() => void api.downloadModel('whisper', m.id).then(refresh)}
+              onDownload={() => void api.downloadModel('whisper', m.id).then(refresh, refresh)}
             />
           ))}
         </div>
@@ -79,7 +79,7 @@ export function ModelsPage() {
             <ModelCard
               key={m.id} model={m} kind="translation"
               downloading={downloads.get(`translation:${m.id}`)}
-              onDownload={() => void api.downloadModel('translation', m.id).then(refresh)}
+              onDownload={() => void api.downloadModel('translation', m.id).then(refresh, refresh)}
             />
           ))}
         </div>

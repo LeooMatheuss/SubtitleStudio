@@ -85,7 +85,7 @@ export class WorkerClient {
 
   transcribe(params: {
     audio_path: string; model: string; language: string; device: string; compute_type: string;
-    threads: number; beam_size: number; vad: boolean;
+    threads: number; beam_size: number; vad: boolean; condition_on_previous_text: boolean;
   }, signal: AbortSignal | undefined, onProgress: (f: number, m: string) => void) {
     return this.run<TranscribeResult>('transcribe', params, signal, onProgress);
   }

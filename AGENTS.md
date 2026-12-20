@@ -1,5 +1,8 @@
 # Subtitle Studio — notas para agentes
 
+Antes de qualquer tarefa relevante, leia: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) (como funciona),
+[ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md) (regras) e [TECHNICAL_ROADMAP.md](TECHNICAL_ROADMAP.md) (itens e prioridades).
+
 ## Stack
 - Backend: Node 22 + TypeScript + Fastify, `apps/backend` (ESM, imports com `.js`)
 - Frontend: React 19 + Vite + Tailwind v4, `apps/frontend`
@@ -9,7 +12,9 @@
 
 ## Comandos
 - Typecheck: `npm run typecheck` (raiz)
-- Testes: `npm test` (backend), `npm run test:integration` (E2E real), `workers/transcription/.venv/bin/python -m pytest workers/transcription/tests`
+- Testes: `npm test` (backend, sem FFmpeg/modelos), `npm run test:integration` (E2E real; `npm run fixtures` prepara a mídia, `REQUIRE_E2E=1` impede o skip), `workers/transcription/.venv/bin/python -m pytest workers/transcription/tests`
+- Testes de rota: use `tests/helpers/app.ts` (mesmo wiring de `src/index.ts`)
+- Backup: `npm run backup`
 - Dev: `./scripts/dev.sh` · Produção local: `./scripts/start.sh` (porta 3000)
 
 ## Convenções

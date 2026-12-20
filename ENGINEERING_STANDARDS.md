@@ -58,10 +58,10 @@ routes  ──▶ queue (runner) ──▶ domain (subtitles, export/ass, transl
 utils/ e config/ podem ser usados por todas as camadas.
 ```
 
-- Rotas **NÃO DEVEM** conter SQL, chamadas a `spawn` ou algoritmos de legenda. (lacuna: ENG-006 — `projects/routes.ts` contém `spawn('xdg-open')` e regeneração de arquivos.)
+- Rotas **NÃO DEVEM** conter SQL, chamadas a `spawn` ou algoritmos de legenda. Gravação de SRT/VTT internos é feita só por `export/subtitle-files.ts#writeProjectSubtitles` (usada por rotas e runner).
 - Domínio (`modules/subtitles/*`, `export/ass.ts`) **DEVE** ser puro: sem I/O, sem acesso a banco, testável em memória.
 - Somente `database/sqlite.ts` e `database/db.ts` **PODEM** conter SQL.
-- Processos externos **DEVEM** ser executados por `services/process.ts#runProcess` (spawn sem shell, argumentos em array, SIGKILL no abort). Exceção hoje: `open-folder` (lacuna: ENG-006).
+- Processos externos **DEVEM** ser executados por `services/process.ts`: `runProcess` (spawn sem shell, argumentos em array, SIGKILL no abort) ou `launchDetached` (programas que não aguardamos, como `xdg-open`).
 - O frontend **DEVE** falar com o backend somente via `apps/frontend/src/services/api.ts`.
 - O worker Python **NÃO DEVE** acessar o banco nem a rede, exceto `download_model` (Hugging Face).
 
@@ -76,7 +76,7 @@ utils/ e config/ podem ser usados por todas as camadas.
 
 ### 3.5 Integrações externas e falhas
 - Toda chamada a processo externo **DEVE** aceitar `AbortSignal` quando fizer parte de um job.
-- Falha de um projeto **NÃO DEVE** derrubar a fila nem o processo; código assíncrono disparado com `void` **DEVE** ter `catch` que não possa lançar novamente. (lacuna: ENG-003)
+- Falha de um projeto **NÃO DEVE** derrubar a fila nem o processo; código assíncrono disparado com `void` **DEVE** ter `catch` que não possa lançar novamente. Blocos `catch` que atualizam o banco **DEVEM** tolerar a exclusão concorrente do projeto (padrão em `QueueRunner.execute`; regressão em `tests/queue-runner.test.ts`).
 - Escrita de entregáveis **DEVE** ser atômica (temporário + `rename`), como em `saveProjectOutput`.
 - Novos provedores de tradução **DEVEM** implementar `TranslationProvider` e preservar timestamps.
 
@@ -108,18 +108,18 @@ Trocar framework (Fastify, React, Vite, Tailwind), banco (SQLite) ou runtime de 
 
 ### 4.4 Erros
 - Backend: lance `AppError(status, code, message)` (ou `badRequest`/`notFound`). `code` em `snake_case` estável; `message` em PT-BR, sem caminhos internos ou stack.
-- O handler global em `server.ts` é o único lugar que formata erros HTTP. Erros ≥ 500 são logados e retornam mensagem genérica **e código genérico** (`internal_error`), sem repassar códigos de bibliotecas. (lacuna: ENG-005 — hoje o `code` de erros não-`AppError`, como `SQLITE_ERROR`, vai para o campo `error`.)
-- Rotas **NÃO DEVEM** responder erro com HTTP 2xx. (lacuna: ENG-005 — `/api/models/download`)
-- Recurso inexistente **DEVE** resultar em 404, não 500. (lacuna: ENG-005 — `PATCH /api/segments/:id`)
+- O handler global em `server.ts` é o único lugar que formata erros HTTP. Erros ≥ 500 são logados e retornam mensagem genérica **e código genérico** (`internal_error`), sem repassar códigos de bibliotecas.
+- Rotas **NÃO DEVEM** responder erro com HTTP 2xx.
+- Recurso inexistente **DEVE** resultar em 404, não 500. Conflito de estado (ex.: job já ativo) **DEVE** usar `conflict()` → 409.
 
 ### 4.5 Validação de entrada
 - Todo `body`, `query` e `params` **DEVE** ser validado com Zod antes do uso; ids com `assertValidId`.
-- Strings que se tornam parte de nome de arquivo, argumento de processo ou SQL dinâmico **DEVEM** ser validadas por enum ou regex de lista branca (ex.: idiomas `^[a-z]{2,3}(-[A-Z]{2})?$`). (lacuna: SEC-001 — `targetLanguage`/`sourceLanguage`; ENG-005 — `sort`)
+- Strings que se tornam parte de nome de arquivo, argumento de processo ou SQL dinâmico **DEVEM** ser validadas por enum ou regex de lista branca (ex.: idiomas via `utils/languages.ts` — `languageCodeSchema`/`sourceLanguageSchema` na entrada e `fileLanguage()` ao compor nomes de arquivo; `sort` via `z.enum(...).catch(...)`).
 - Valores de `settings` são validados por `settingsSchema`; novos campos **DEVEM** ter limites (`min`/`max`/`enum`).
 
 ### 4.6 Configuração
 - Configuração de infraestrutura: variáveis de ambiente lidas **somente** em `config/env.ts`, validadas por Zod, documentadas em `.env.example` e no PROJECT_CONTEXT §10.
-- Preferências do usuário: tabela `settings` via `SettingsService`. Uma configuração exposta na UI **DEVE** ter efeito real ou não ser exibida. (lacuna: ENG-004)
+- Preferências do usuário: tabela `settings` via `SettingsService`. Uma configuração exposta na UI **DEVE** ter efeito real (coberto por teste) ou não ser exibida.
 - Caminhos **DEVEM** ser absolutos dentro de `AppConfig.paths`.
 
 ### 4.7 Dependências
@@ -128,7 +128,7 @@ Trocar framework (Fastify, React, Vite, Tailwind), banco (SQLite) ou runtime de 
 - Proibido adicionar dependências que façam chamadas de rede em tempo de execução (telemetria, analytics).
 
 ### 4.8 Lint e formatação
-Não há ESLint, Prettier nem Ruff configurados (existe um `eslint-disable` órfão em `sqlite.ts`). Até que DEVOPS-003 seja aprovado: siga o estilo existente (2 espaços, aspas simples, ponto e vírgula, vírgula final em multilinha no TS; PEP 8 com linhas ≤ 120 no Python) e não reformate arquivos inteiros em PRs funcionais.
+Não há ESLint, Prettier nem Ruff configurados. Até que DEVOPS-003 seja aprovado: siga o estilo existente (2 espaços, aspas simples, ponto e vírgula, vírgula final em multilinha no TS; PEP 8 com linhas ≤ 120 no Python) e não reformate arquivos inteiros em PRs funcionais.
 
 ## 5. Padrões de segurança
 
@@ -137,15 +137,15 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 | Tema | Regra |
 |---|---|
 | Rede | O servidor **DEVE** escutar em `127.0.0.1` por padrão. Expor em outra interface exige autenticação aprovada (não existe hoje) |
-| Host / DNS rebinding | O hook `onRequest` que valida `Host` contra `ALLOWED_HOSTS` **NÃO DEVE** ser removido ou enfraquecido. Requisições sem `Host` são hoje aceitas (lacuna: SEC-002) |
+| Host / DNS rebinding | O hook `onRequest` de `server.ts` recusa `Host` ausente ou fora de `ALLOWED_HOSTS` (403) e **NÃO DEVE** ser removido ou enfraquecido |
 | Autenticação / autorização / sessões / tokens | Não existem. Qualquer exposição além de loopback, multiusuário ou SaaS **DEVE** começar por um item aprovado de autenticação; nunca implementar autenticação ad hoc em uma rota |
-| CSRF / Origin | Rotas que alteram estado **DEVERIAM** rejeitar `Origin` diferente das origens locais permitidas (lacuna: SEC-002) |
+| CSRF / Origin | Métodos que alteram estado (`POST`, `PATCH`, `PUT`, `DELETE`) com `Origin` cujo host não está em `ALLOWED_HOSTS` (inclusive `null`) **DEVEM** ser recusados (403, `isAllowedOrigin`). Ausência de `Origin` é aceita (clientes não-navegador). Novas rotas **NÃO DEVEM** usar métodos `GET` para ações com efeito colateral |
 | Validação e sanitização | §4.5. Nomes exibíveis via `sanitizeDisplayName`; extensões via `safeExtension`; internamente arquivos usam UUID e nomes fixos (`source.<ext>`) |
-| Caminhos | Todo caminho derivado de entrada ou de dado persistido **DEVE** passar por `safeJoin(base, ...)`. `path.join` com dado não confiável é proibido (lacuna: SEC-001) |
+| Caminhos | Todo caminho derivado de entrada ou de dado persistido **DEVE** passar por `safeJoin(base, ...)`. `path.join` com dado não confiável é proibido |
 | Processos | `runProcess` com array de argumentos; **NUNCA** `exec`, `shell: true` ou interpolação em string de comando. Arquivos passados ao FFmpeg **DEVEM** ser caminhos internos controlados (ex.: `burn.ass` relativo ao `cwd`) |
 | Conteúdo de legenda | Texto em ASS **DEVE** passar por `escapeAssText` (bloqueia override tags). Texto em SRT/VTT é texto puro; a UI React não usa `dangerouslySetInnerHTML` e **NÃO DEVE** passar a usar |
 | Uploads | Streaming para disco, limite de tamanho, validação de conteúdo com ffprobe, original nunca modificado |
-| OWASP | A01/A05: loopback + Host; A03 Injeção: SQL só com parâmetros `?` — interpolação permitida apenas de nomes de coluna vindos de mapas internos (`COL`, `sortMap`); A08 Integridade: modelos baixados **DEVERIAM** ter revisão fixada (lacuna: SEC-003); A06 Componentes: auditoria de dependências (lacuna: SEC-004) |
+| OWASP | A01/A05: loopback + Host; A03 Injeção: SQL só com parâmetros `?` — interpolação permitida apenas de nomes de coluna vindos de mapas internos (`COL`, `sortMap`); A08 Integridade: modelos baixados **DEVEM** ter `revision` (SHA de commit) fixada em `services/models.py` (verificado por pytest); A06 Componentes: `npm audit --audit-level=high` e `pip-audit` no CI; achados moderados aceitos ficam registrados no roadmap |
 | Criptografia | Não há dados criptografados. SHA-256 é usado só para deduplicação, não para segurança |
 | Segredos | Ver política abaixo |
 | Banco | Arquivo local com permissões do usuário; nunca versionado (`storage/**` no `.gitignore`); sem credenciais |
@@ -168,15 +168,15 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 | Mapeamento | Conversão `snake_case` ↔ `camelCase` somente em `sqlite.ts` (`toProject`, `COL`, etc.). Booleanos como `INTEGER 0/1`; JSON como `TEXT` (validar/parsear com fallback seguro) |
 | Datas | `TEXT` ISO-8601 UTC (`new Date().toISOString()`) |
 | Relacionamentos | FK com `ON DELETE CASCADE` para dados filhos do projeto. `foreign_keys = ON` é obrigatório |
-| Constraints | Novas colunas **DEVEM** ter `NOT NULL DEFAULT` quando houver valor natural. Enums validados no código (TS `as const`); `CHECK` **PODE** ser adicionado em novas tabelas |
+| Constraints | Novas colunas **DEVEM** ter `NOT NULL DEFAULT` quando houver valor natural. Enums validados no código (TS `as const` + Zod); `CHECK` **PODE** ser adicionado em novas tabelas. Tabelas existentes não recebem `CHECK` (exigiria reconstrução da tabela — decisão em roadmap §9) |
 | Índices | Criar índice para toda coluna usada em `WHERE`/`ORDER BY` frequente (existentes: status, hash, `(project_id, idx)`, `(status, created_at)`) |
 | Migrations | Acrescentar **nova string ao final** de `MIGRATIONS` em `database/db.ts`. **NUNCA** editar, reordenar ou remover uma migration já publicada. Cada migration roda em transação e incrementa `user_version`. Mudanças destrutivas (drop/rename) exigem aprovação e plano de backup |
-| Transações | Operações com múltiplas escritas relacionadas **DEVEM** usar `db.transaction` (ex.: `replaceForProject`). Verificar-e-criar (ex.: "não há job ativo → cria job") **DEVERIA** ser transacional |
+| Transações | Operações com múltiplas escritas relacionadas **DEVEM** usar `db.transaction` (ex.: `replaceForProject`). Verificar-e-criar síncrono sem `await` no meio (ex.: `enqueue`) é seguro com um único processo; passa a exigir transação se houver mais de um processo escrevendo (ver roadmap §9) |
 | Consultas | Sempre parâmetros `?`. Nada de interpolar valores do usuário. `SELECT *` aceitável apenas com mapeador central |
 | Paginação | `limit` + `offset`, `limit` máximo 200 na API (`/api/projects`) |
 | Concorrência | Um único processo escreve no banco; better-sqlite3 é síncrono. Não abrir o mesmo arquivo em outro processo de escrita (o worker Python não acessa o banco) |
 | Integridade de arquivos | Banco e `storage/projects/<id>/` andam juntos: ao excluir o projeto, remover ambos; nunca apagar `OUTPUT_DIR` automaticamente |
-| Backup / recuperação | Não implementado (DB-002). Até lá: backup manual = parar o servidor e copiar `storage/` inteiro |
+| Backup / recuperação | `npm run backup` (`scripts/backup.sh`): banco via API de backup do SQLite + `storage/projects/`. Restauração: parar o servidor e copiar de volta. Migrations destrutivas **DEVEM** ser precedidas de backup |
 | Retenção | Dados ficam até exclusão pelo usuário. Não implementar expurgo automático sem aprovação |
 | Portabilidade | Novos acessos a dados **DEVEM** entrar pelas interfaces em `database/types.ts` para preservar a troca futura de SQLite (ADR 0004) |
 
@@ -192,13 +192,13 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 | Autenticação / autorização | Inexistentes (ver §5) |
 | Paginação | `limit`/`offset`; resposta `{ items, total }` |
 | Rate limiting | Não aplicado (uso local). Obrigatório antes de qualquer exposição de rede |
-| Erros | `{ error: code, message }`, status HTTP correto (400 validação, 404 inexistente, 409 conflito de estado, 5xx interno). (lacuna: ENG-005 — `already_queued` responde 400; `api.ts` trata qualquer status ≥ 400 de forma genérica, então a troca para 409 não exige mudança na UI) |
+| Erros | `{ error: code, message }`, status HTTP correto (400 validação, 404 inexistente, 409 conflito de estado, 5xx interno com `internal_error`) |
 | Idempotência | Enfileirar é idempotente por projeto (`already_queued`). Etapas do pipeline são idempotentes por artefato. Novas ações que disparam jobs **DEVEM** manter essa garantia |
 | Limites | `bodyLimit` 64 KB para JSON; uploads limitados por `MAX_UPLOAD_MB`/`MAX_BATCH_FILES` |
 | Webhooks | Não aplicáveis |
 | Compatibilidade retroativa | Dados persistidos (estilo JSON, settings JSON) **DEVEM** continuar lendo versões antigas (mesclar com defaults, como `safeParseStyle`) |
 | Documentação | Toda rota nova ou alterada **DEVE** ser refletida na tabela "API REST" do README e, se mudar comportamento, no PROJECT_CONTEXT |
-| Integrações de saída | Timeout ou `AbortSignal` obrigatório; falha deve virar `AppError`/erro de job legível; URLs vêm de `config` |
+| Integrações de saída | Timeout **e** `AbortSignal` obrigatórios (ex.: Ollama com `OLLAMA_TIMEOUT_MS` + `AbortSignal.any`); cancelamento do usuário continua `AbortError`; falha deve virar `AppError`/erro de job legível; URLs vêm de `config` |
 
 ## 8. Testes e qualidade
 
@@ -206,8 +206,8 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 
 | Suite | Comando | Escopo | Requisitos |
 |---|---|---|---|
-| Unitários backend | `npm test` | `apps/backend/tests/*.test.ts` (Vitest): legendas, operações do editor, ASS, caminhos, banco em `:memory:`, rotas da fila (`app.inject`) | Nenhum |
-| Integração E2E | `npm run test:integration` | Pipeline real: upload → ffmpeg → Whisper `small` → NLLB → SRT → edição → burn-in | ffmpeg, venv, modelos em `storage/models`, fixture `tests/fixtures/jfk.mp4` (não versionada; a suite é **pulada** sem ela) |
+| Unitários backend | `npm test` | `apps/backend/tests/*.test.ts` (Vitest): legendas, operações do editor, ASS, caminhos, banco em `:memory:`, todas as rotas HTTP (`app.inject` via `tests/helpers/app.ts`), `QueueRunner` com worker simulado, Ollama com servidor local | Nenhum (nem FFmpeg nem modelos; usa `/bin/sh` para um ffprobe simulado) |
+| Integração E2E | `npm run test:integration` | Pipeline real: upload → ffmpeg → Whisper `small` → NLLB → SRT → edição → burn-in, em diretórios temporários | ffmpeg, venv, modelos em `storage/models`, fixture `tests/fixtures/jfk.mp4` (não versionada; `npm run fixtures` prepara; sem ela a suite é pulada, ou **falha** com `REQUIRE_E2E=1`) |
 | Worker | `workers/transcription/.venv/bin/python -m pytest workers/transcription/tests` | Funções puras do worker e protocolo | venv |
 | Tipos | `npm run typecheck` | Backend + frontend | — |
 
@@ -215,17 +215,17 @@ Frontend não possui testes automatizados.
 
 ### 8.2 Regras
 - **Unitário:** toda lógica pura nova (domínio de legendas, parsers, validadores, mapeadores) **DEVE** ter teste unitário no mesmo PR.
-- **Rotas:** novas rotas ou correções de rota **DEVERIAM** ter teste com `app.inject` usando `createDatabase(':memory:')` e o mesmo wiring de `src/index.ts` (o bug ENG-001 só aparecia com esse wiring; modelo: `tests/queue-routes.test.ts`).
+- **Rotas:** novas rotas ou correções de rota **DEVEM** ter teste (caso feliz + ao menos um erro) usando `createTestApp()` de `tests/helpers/app.ts`, que reproduz o wiring de `src/index.ts` (o bug ENG-001 só aparecia com esse wiring). `app.inject` preenche um `Host` padrão: comportamento dependente de `Host` ausente exige socket real (ver `tests/routes.test.ts`).
 - **Regressão:** toda correção de bug **DEVE** vir com teste que falha antes e passa depois, quando tecnicamente viável.
-- **Integração:** alterações em `queue/runner.ts`, `transcription/client.ts`, `export/output.ts`, `media/*` ou no worker **DEVEM** rodar `npm run test:integration` localmente e informar o resultado no PR (ou declarar explicitamente que não foi possível e por quê).
-- **Isolamento:** testes **NÃO DEVEM** escrever fora de diretórios temporários (inclusive `OUTPUT_DIR`). (lacuna: DEVOPS-002)
+- **Integração:** alterações em `queue/runner.ts`, `transcription/client.ts`, `export/*`, `media/*` ou no worker **DEVEM** rodar `REQUIRE_E2E=1 npm run test:integration` localmente e informar o resultado no PR (ou declarar explicitamente que não foi possível e por quê).
+- **Isolamento:** testes **NÃO DEVEM** escrever fora de diretórios temporários (inclusive `OUTPUT_DIR`) e **DEVEM** removê-los ao final.
 - **Segurança:** validadores de caminho, nomes e escapes (ASS, `safeJoin`) **DEVEM** ter casos hostis (`../`, separadores, controles, `{\` etc.).
 - **Carga/desempenho:** não há testes de carga; mudanças de desempenho **DEVEM** apresentar medição antes/depois (tempo de pipeline no fixture, memória pico) no PR.
 - **Mocks/fixtures:** preferir dados em memória e funções puras a mocks. Não mockar SQLite (use `:memory:`). Mídias de fixture ficam em `tests/fixtures/` e não são versionadas.
 - **Cobertura:** não há meta numérica (não configurada). O critério é: todo caminho de domínio e todo bug corrigido coberto.
 
 ### 8.3 Critério mínimo de aprovação de qualquer mudança
-`npm run typecheck` ✔ · `npm test` ✔ · pytest ✔ (se tocou o worker) · integração ✔ (se tocou o pipeline) · documentação atualizada · nenhum arquivo proibido no diff.
+`npm run typecheck` ✔ · `npm test` ✔ · `npm run build` ✔ · pytest ✔ (se tocou o worker) · integração ✔ (se tocou o pipeline) · `npm audit --audit-level=high` sem achados (se mudou dependências) · documentação atualizada · nenhum arquivo proibido no diff. O CI (`.github/workflows/ci.yml`) executa os itens que não exigem modelos.
 
 ## 9. Git e GitHub
 
@@ -235,12 +235,12 @@ Frontend não possui testes automatizados.
 | Commits | Histórico existente usa mensagens descritivas em PT-BR no imperativo/3ª pessoa ("Salva o vídeo legendado…"). Manter: título ≤ 72 caracteres em PT-BR descrevendo o efeito; corpo explicando o porquê; referenciar ID do roadmap quando houver (`ENG-001`) |
 | Pull requests | Descrição com: objetivo, itens do roadmap, riscos, como foi testado (comandos e resultados), atualizações de documentação. Um assunto por PR |
 | Code review | Revisor verifica a checklist do §15. Mudanças em segurança, persistência, protocolo do worker ou arquitetura exigem revisão humana |
-| Versionamento | SemVer. Versão hoje duplicada em `package.json` (raiz e apps) e `config/env.ts` (`version: '0.1.0'`) — atualizar todas juntas |
+| Versionamento | SemVer. Fonte única em runtime: `version` do `package.json` da raiz (lido por `config/env.ts`). Os `package.json` dos apps **DEVEM** acompanhar a mesma versão |
 | Tags / releases | Inexistentes. Quando houver: tag `vX.Y.Z` em `main` + notas a partir do roadmap (itens concluídos) |
 | Histórico | Não reescrever histórico publicado sem autorização |
 | Publicação | O repositório possui remoto no GitHub. Antes de push, verificar ausência de mídia de usuário, `.env`, bancos e modelos |
 
-**Não versionar** (já coberto pelo `.gitignore`, salvo indicação): `node_modules/`, `dist/`, `*.tsbuildinfo`, `.env`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `storage/**` (exceto `.gitkeep`), `tests/fixtures/*.mp4|*.flac`, `logs/`, **`Meus Projetos/`** (não está no `.gitignore` hoje — lacuna: DEVOPS-002), `*.db`, modelos de IA, arquivos de IDE pessoais.
+**Não versionar** (já coberto pelo `.gitignore`, salvo indicação): `node_modules/`, `dist/`, `*.tsbuildinfo`, `.env`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `storage/**` (exceto `.gitkeep`), `tests/fixtures/*.mp4|*.flac`, `logs/`, `Meus Projetos/`, `backups/`, `*.db`, modelos de IA, arquivos de IDE pessoais. Os 3 projetos de teste versionados por engano em `175cdbd` foram desversionados, mas continuam no histórico (DEVOPS-004).
 
 ## 10. Infraestrutura e DevOps
 
@@ -249,14 +249,14 @@ Frontend não possui testes automatizados.
 | Ambientes | Desenvolvimento (`scripts/dev.sh`) e produção local (`scripts/start.sh`). Não há homologação nem servidor |
 | Docker | Não utilizado. Não introduzir sem item aprovado |
 | Variáveis de ambiente | `.env` na raiz, criado a partir de `.env.example` pelo `install.sh` |
-| CI/CD | Inexistente (DEVOPS-001). Até existir, o autor do PR executa o §8.3 localmente |
+| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) em PRs e na `main`: `npm ci`, typecheck, testes, build, `npm audit`, pytest, `pip-audit`. Actions referenciadas por tag de versão. Status obrigatório para merge depende da proteção de branch no GitHub (DEVOPS-001) |
 | Build | `npm run build` (frontend primeiro, depois backend). `start.sh` exige `apps/frontend/dist` |
 | Deploy | Manual: `git pull` → `./scripts/install.sh` (ou `npm install` + `npm run build`) → reiniciar `start.sh` |
 | Health check | `GET /api/health` → `{ ok, version }`; `scripts/doctor.sh` para o ambiente |
 | Logs | Pino via Fastify no stdout, nível `LOG_LEVEL`. Sem arquivo/rotação |
 | Monitoramento | Inexistente; desnecessário para uso pessoal. Reavaliar se houver exposição de rede |
-| Backup / recuperação | Manual (§6) |
-| Scripts | Bash com `set -euo pipefail` (exceto `doctor.sh`, que tolera falhas). Novos scripts **DEVEM** ser idempotentes e não usar `sudo` automaticamente |
+| Backup / recuperação | `npm run backup` (§6) |
+| Scripts | Bash com `set -euo pipefail` (exceto `doctor.sh`, que tolera falhas): `install`, `start`, `dev`, `doctor`, `fixtures`, `backup`. Novos scripts **DEVEM** ser idempotentes, não usar `sudo` automaticamente e não executar (`source`) o `.env` |
 
 ## 11. Observabilidade
 
@@ -330,11 +330,11 @@ Uma mudança está conforme quando **todas** as respostas aplicáveis forem "sim
 | C5 | Nova lógica/bugfix tem teste | Diff contém teste correspondente |
 | C6 | Toda entrada nova validada | Zod/`assertValidId`/regex de lista branca no ponto de entrada |
 | C7 | Nenhum caminho com dado não confiável fora de `safeJoin` | `git diff` + `grep -n "path.join" ` nos arquivos alterados |
-| C8 | Nenhum processo fora de `runProcess` | `grep -rn "child_process" apps/backend/src` só em `services/process.ts` (exceção conhecida: ENG-006) |
+| C8 | Nenhum processo fora de `services/process.ts` | `grep -rn "child_process" apps/backend/src` só em `services/process.ts` |
 | C9 | SQL só com parâmetros | `grep -n "\${" ` em `database/` mostra apenas nomes de coluna de mapas internos |
-| C10 | Erros no contrato | Nenhuma resposta de erro com 2xx; 404 para inexistente |
+| C10 | Erros no contrato | Nenhuma resposta de erro com 2xx; 404 para inexistente; 409 para conflito; 5xx sem código interno |
 | C11 | Migrations apenas acrescentadas | Diff de `database/db.ts` não altera entradas anteriores de `MIGRATIONS` |
-| C12 | Nada proibido versionado | `git diff --cached --name-only` sem `.env`, `storage/`, `*.db`, mídia, `Meus Projetos/` |
+| C12 | Nada proibido versionado | `git diff --cached --name-only` sem `.env`, `storage/`, `*.db`, mídia, `Meus Projetos/`, `backups/` |
 | C13 | Textos de UI em PT-BR | Revisão do diff do frontend |
 | C14 | Documentação sincronizada | README/PROJECT_CONTEXT/roadmap/ADR atualizados conforme §12 |
 | C15 | Sem dependência nova não justificada | Diff de `package.json`/`requirements*.txt` acompanhado de justificativa |
@@ -343,4 +343,4 @@ Uma mudança está conforme quando **todas** as respostas aplicáveis forem "sim
 
 | Data | Regra | Desvio | Justificativa | Aprovado por |
 |---|---|---|---|---|
-| — | — | Nenhum desvio aprovado registrado até 2026-12-20 (revalidado sobre `e9507c3`) | — | — |
+| — | — | Nenhum desvio aprovado registrado até 2026-12-20 | — | — |

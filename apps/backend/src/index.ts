@@ -9,7 +9,6 @@ async function main() {
   const config = loadConfig();
   fs.mkdirSync(config.paths.projects, { recursive: true });
   fs.mkdirSync(config.paths.temporary, { recursive: true });
-  fs.mkdirSync(config.paths.exports, { recursive: true });
   fs.mkdirSync(config.paths.models, { recursive: true });
   fs.mkdirSync(config.paths.output, { recursive: true });
 

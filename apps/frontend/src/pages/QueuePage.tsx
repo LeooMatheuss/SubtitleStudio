@@ -30,6 +30,12 @@ export function QueuePage() {
         </p>
       )}
 
+      {queue?.lowMemory && !queue.paused && (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-300">
+          Pouca memória livre — novos vídeos aguardam até a memória ficar acima do limite definido em Configurações.
+        </p>
+      )}
+
       <div className="space-y-2">
         {jobs.map((j) => j.project && (
           <ProjectRow key={j.id} project={j.project} onCancel={(id) => void api.cancelProject(id).then(refresh)} />

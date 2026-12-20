@@ -41,7 +41,7 @@ export function ImportPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [results, setResults] = useState<UploadResult[] | null>(null);
-  const [options, setOptions] = useState({ sourceLanguage: 'auto', model: '', provider: '' });
+  const [options, setOptions] = useState({ sourceLanguage: '', model: '', provider: '' });
   const [languages, setLanguages] = useState<LanguageOption[]>([{ code: 'auto', label: 'Detectar automaticamente' }]);
   const [modelChoices, setModelChoices] = useState<{ id: string; label: string; installed: boolean }[]>([]);
 
@@ -52,6 +52,7 @@ export function ImportPage() {
       setLanguages(settingsData.languages);
       setOptions((o) => ({
         ...o,
+        sourceLanguage: o.sourceLanguage || settingsData.settings.transcription.language,
         model: o.model || settingsData.settings.transcription.model,
         provider: o.provider || settingsData.settings.translation.provider,
       }));
@@ -78,7 +79,7 @@ export function ImportPage() {
         for (const r of res) {
           if (r.ok && r.projectId) {
             await api.processProject(r.projectId, {
-              sourceLanguage: options.sourceLanguage,
+              ...(options.sourceLanguage ? { sourceLanguage: options.sourceLanguage } : {}),
               ...(options.model ? { model: options.model } : {}),
               ...(options.provider ? { provider: options.provider } : {}),
             });

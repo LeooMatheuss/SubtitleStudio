@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { FastifyBaseLogger } from 'fastify';
@@ -9,12 +10,11 @@ import { errorMessage } from '../../utils/errors.js';
 import { newId } from '../../utils/paths.js';
 import { extractAudio } from '../media/ffmpeg.js';
 import { buildSourceCues } from '../subtitles/segmenter.js';
-import { fixTiming, cueTextForExport } from '../subtitles/layout.js';
-import { toSrt } from '../subtitles/srt.js';
-import { toVtt } from '../subtitles/vtt.js';
-import type { Cue, SubtitleRules, TranscriptSegment } from '../subtitles/types.js';
+import { fixTiming } from '../subtitles/layout.js';
+import type { Cue, TranscriptSegment } from '../subtitles/types.js';
 import { WorkerClient } from '../transcription/client.js';
 import { saveProjectOutput } from '../export/output.js';
+import { writeProjectSubtitles } from '../export/subtitle-files.js';
 import { NllbTranslationProvider } from '../translation/nllb.js';
 import { OllamaTranslationProvider } from '../translation/ollama.js';
 import type { TranslationProvider } from '../translation/provider.js';
@@ -36,6 +36,9 @@ export class QueueRunner {
   private running = new Map<string, AbortController>();
   private paused = false;
   private stopped = false;
+  private lowMemory = false;
+  /** Memória disponível em bytes; substituível em testes. */
+  freeMemory: () => number = () => os.freemem();
   private readonly worker: WorkerClient;
 
   constructor(
@@ -76,6 +79,11 @@ export class QueueRunner {
 
   runningCount() {
     return this.running.size;
+  }
+
+  /** Verdadeiro quando novos jobs estão retidos por pouca memória livre. */
+  isLowMemory() {
+    return this.lowMemory;
   }
 
   /** Enfileira um projeto. Retorna false se já houver job ativo. */
@@ -120,15 +128,26 @@ export class QueueRunner {
     }
   }
 
-  private async tick() {
+  /** Uma iteração da fila; retorna o job iniciado (ou null). */
+  async tick(): Promise<Job | null> {
     const settings = this.settings.get();
-    if (this.paused || this.running.size >= settings.performance.concurrency) return;
+    if (this.paused || this.running.size >= settings.performance.concurrency) return null;
     const job = this.db.jobs.nextQueued();
-    if (!job) return;
+    if (!job) return null;
+    // Não inicia novos jobs com pouca memória livre; os que já rodam continuam (ENG-004).
+    const lowMemory = this.freeMemory() < settings.performance.pauseOnLowMemoryMb * 1024 * 1024;
+    if (lowMemory !== this.lowMemory) {
+      this.lowMemory = lowMemory;
+      if (lowMemory) this.log.warn({ limitMb: settings.performance.pauseOnLowMemoryMb }, 'pouca memória livre: novos jobs aguardando');
+    }
+    if (lowMemory) return null;
     const ac = new AbortController();
     this.running.set(job.id, ac);
+    // Nenhuma falha de um job pode virar rejeição não tratada (derrubaria o processo).
     void this.execute(job, ac.signal)
+      .catch((err) => this.log.error({ err, project: job.projectId, job: job.id }, 'falha ao finalizar job'))
       .finally(() => this.running.delete(job.id));
+    return job;
   }
 
   private async execute(job: Job, signal: AbortSignal) {
@@ -151,6 +170,8 @@ export class QueueRunner {
       // Salva automaticamente o vídeo legendado na pasta "Meus Projetos".
       this.enqueueExport(project.id);
     } catch (err) {
+      // Projeto excluído durante o processamento: o cascade já removeu o job.
+      if (!this.db.projects.get(project.id)) return;
       const cancelled = err instanceof Error && err.name === 'AbortError';
       const finishedAt = new Date().toISOString();
       const retry = !cancelled && job.attempts + 1 < MAX_ATTEMPTS;
@@ -169,10 +190,10 @@ export class QueueRunner {
   }
 
   private async executeExport(job: Job, project: Project, signal: AbortSignal) {
-    // A flag é zerada no início: edições feitas durante a renderização a religam
-    // e continuam aparecendo como pendentes ao final.
-    this.db.projects.update(project.id, { unsavedChanges: false });
     try {
+      // A flag é zerada no início: edições feitas durante a renderização a religam
+      // e continuam aparecendo como pendentes ao final.
+      this.db.projects.update(project.id, { unsavedChanges: false });
       this.setStage(project, 'exporting', 0.01, 'Salvando vídeo legendado');
       const result = await saveProjectOutput({
         config: this.config,
@@ -191,6 +212,7 @@ export class QueueRunner {
         outputFolder: result.folder, outputVideo: result.video, videoSavedAt: finishedAt,
       });
     } catch (err) {
+      if (!this.db.projects.get(project.id)) return;
       const cancelled = err instanceof Error && err.name === 'AbortError';
       this.db.jobs.update(job.id, {
         status: cancelled ? 'cancelled' : 'failed', error: errorMessage(err).slice(0, 500), finishedAt: new Date().toISOString(),
@@ -218,8 +240,11 @@ export class QueueRunner {
     const audioPath = path.join(dir, 'audio.wav');
     const transcriptPath = path.join(dir, 'transcript.json');
     const targetLanguage = opts.targetLanguage ?? project.targetLanguage;
+    const requestedSource = opts.sourceLanguage ?? project.sourceLanguage;
 
-    this.db.projects.update(project.id, { processingStartedAt: new Date().toISOString() });
+    this.db.projects.update(project.id, {
+      processingStartedAt: new Date().toISOString(), sourceLanguage: requestedSource, targetLanguage,
+    });
 
     // 1) Áudio
     if (!fs.existsSync(audioPath)) {
@@ -236,18 +261,18 @@ export class QueueRunner {
     } else {
       this.setStage(project, 'transcribing', 0.05, 'Transcrevendo');
       const model = opts.model ?? project.transcriptionModel ?? settings.transcription.model;
-      const language = opts.sourceLanguage ?? project.sourceLanguage;
       result = await this.worker.transcribe({
-        audio_path: audioPath, model, language,
+        audio_path: audioPath, model, language: requestedSource,
         device: settings.transcription.device,
         compute_type: settings.transcription.computeType,
         threads: settings.transcription.threads,
         beam_size: settings.transcription.beamSize,
         vad: settings.transcription.vad,
+        condition_on_previous_text: settings.transcription.conditionOnPreviousText,
       }, signal, (f, m) => this.setStage(project, 'transcribing', 0.05 + f * 0.6, m || 'Transcrevendo'));
       fs.writeFileSync(transcriptPath, JSON.stringify(result));
     }
-    const sourceLanguage = project.sourceLanguage === 'auto' ? result.language : project.sourceLanguage;
+    const sourceLanguage = requestedSource === 'auto' ? result.language : requestedSource;
     this.db.projects.update(project.id, {
       detectedLanguage: result.language,
       languageProbability: result.language_probability,
@@ -284,7 +309,7 @@ export class QueueRunner {
     const mediaMs = project.durationSec ? Math.round(project.durationSec * 1000) : (result.duration ? Math.round(result.duration * 1000) : null);
     const timed = fixTiming(cues, rules, mediaMs);
     this.persistSegments(project.id, timed);
-    this.writeSubtitleFiles(dir, project, timed, rules, sourceLanguage, targetLanguage);
+    writeProjectSubtitles(dir, { name: project.name, targetLanguage }, timed, rules, sourceLanguage);
     if (settings.general.autoCleanupAudio) {
       fs.rm(audioPath, { force: true }, () => {});
     }
@@ -293,7 +318,7 @@ export class QueueRunner {
 
   private resolveProvider(id: string, settings: ReturnType<SettingsService['get']>): TranslationProvider {
     if (id === 'ollama') {
-      return new OllamaTranslationProvider(this.config.ollamaUrl, settings.translation.ollamaModel);
+      return new OllamaTranslationProvider(this.config.ollamaUrl, settings.translation.ollamaModel, this.config.ollamaTimeoutMs);
     }
     return new NllbTranslationProvider(this.worker);
   }
@@ -307,25 +332,9 @@ export class QueueRunner {
     })));
   }
 
-  private writeSubtitleFiles(dir: string, project: Project, cues: Cue[], rules: SubtitleRules, sourceLanguage: string, targetLanguage: string) {
-    const base = project.name;
-    const hasTranslation = cues.some((c) => c.translatedText);
-    if (hasTranslation) {
-      fs.writeFileSync(path.join(dir, `${base}.${targetLanguage}.srt`), toSrt(cues, rules, 'translated'));
-      fs.writeFileSync(path.join(dir, `${base}.${targetLanguage}.vtt`), toVtt(cues, rules, 'translated'));
-    } else {
-      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.srt`), toSrt(cues, rules, 'original'));
-      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.vtt`), toVtt(cues, rules, 'original'));
-    }
-    // Também gera a legenda na língua original quando houver tradução.
-    if (hasTranslation) {
-      fs.writeFileSync(path.join(dir, `${base}.${sourceLanguage}.srt`), toSrt(cues, rules, 'original'));
-    }
-  }
 
   private throwIfAborted(signal: AbortSignal) {
     if (signal.aborted) throw new DOMException('cancelado', 'AbortError');
   }
 }
 
-export { cueTextForExport };

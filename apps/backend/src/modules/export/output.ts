@@ -6,6 +6,7 @@ import type { Project, Segment } from '../../database/types.js';
 import { runProcess } from '../../services/process.js';
 import { AppError } from '../../utils/errors.js';
 import { safeJoin, sanitizeDisplayName } from '../../utils/paths.js';
+import { fileLanguage } from '../../utils/languages.js';
 import { fixTiming } from '../subtitles/layout.js';
 import { toSrt } from '../subtitles/srt.js';
 import { toVtt } from '../subtitles/vtt.js';
@@ -94,14 +95,14 @@ export async function saveProjectOutput(params: {
   const mediaMs = project.durationSec ? Math.round(project.durationSec * 1000) : null;
   const cues = fixTiming(segmentsToCues(segments), rules, mediaMs);
   const hasTranslation = cues.some((c) => c.translatedText);
-  const srcLang = project.detectedLanguage ?? project.sourceLanguage;
-  const lang = hasTranslation ? project.targetLanguage : srcLang;
+  const srcLang = fileLanguage(project.detectedLanguage ?? project.sourceLanguage);
+  const lang = hasTranslation ? fileLanguage(project.targetLanguage) : srcLang;
   const kind = hasTranslation ? 'translated' : 'original';
   const base = folder;
 
   const files: string[] = [];
   const writeText = (file: string, content: string) => {
-    fs.writeFileSync(path.join(dir, file), content);
+    fs.writeFileSync(safeJoin(dir, file), content);
     files.push(file);
   };
   writeText(`${base}.${lang}.srt`, toSrt(cues, rules, kind));

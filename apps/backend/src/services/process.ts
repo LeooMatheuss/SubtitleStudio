@@ -84,3 +84,24 @@ export async function runProcess(
     log.debug({ bin }, 'processo finalizado');
   }
 }
+
+/**
+ * Inicia um programa desanexado, sem esperar o término (ex.: `xdg-open`).
+ * Retorna false se o binário não pôde ser iniciado. Nunca usa shell.
+ */
+export function launchDetached(bin: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    let child: ChildProcess;
+    try {
+      child = spawn(bin, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    } catch {
+      resolve(false);
+      return;
+    }
+    child.once('error', () => resolve(false));
+    child.once('spawn', () => {
+      child.unref();
+      resolve(true);
+    });
+  });
+}

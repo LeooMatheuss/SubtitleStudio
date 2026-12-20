@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -23,7 +24,12 @@ const schema = z.object({
   FFMPEG_BIN: z.string().default('ffmpeg'),
   FFPROBE_BIN: z.string().default('ffprobe'),
   OLLAMA_URL: z.string().url().default('http://127.0.0.1:11434'),
+  /** Tempo máximo de cada chamada ao Ollama (uma janela de ~15 legendas). */
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(180_000),
 });
+
+/** Versão única do produto: `version` do package.json da raiz. */
+const APP_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')) as { version: string }).version;
 
 const fromRoot = (p: string) => (path.isAbsolute(p) ? p : path.resolve(ROOT_DIR, p));
 const resolveBin = (p: string) => (p.includes('/') ? fromRoot(p) : p);
@@ -43,7 +49,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       storage: storageDir,
       projects: path.join(storageDir, 'projects'),
       temporary: path.join(storageDir, 'temporary'),
-      exports: path.join(storageDir, 'exports'),
       /** Pasta visível ao usuário com os vídeos legendados ("Meus Projetos/<nome>/"). */
       output: fromRoot(e.OUTPUT_DIR),
       models: e.MODELS_DIR ? fromRoot(e.MODELS_DIR) : path.join(storageDir, 'models'),
@@ -57,6 +62,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     ffmpegBin: resolveBin(e.FFMPEG_BIN),
     ffprobeBin: resolveBin(e.FFPROBE_BIN),
     ollamaUrl: e.OLLAMA_URL.replace(/\/+$/, ''),
-    version: '0.1.0',
+    ollamaTimeoutMs: e.OLLAMA_TIMEOUT_MS,
+    version: APP_VERSION,
   };
 }

@@ -12,3 +12,7 @@ storage/**
 tests/fixtures/*.mp4
 tests/fixtures/*.flac
 logs/
+
+# Saída do usuário (OUTPUT_DIR padrão): vídeos e legendas pessoais nunca são versionados
+Meus Projetos/
+backups/

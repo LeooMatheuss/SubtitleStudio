@@ -1,0 +1,48 @@
+# Verificações obrigatórias (ENGINEERING_STANDARDS §8.3). O E2E real não roda aqui:
+# exige modelos de IA (~1,2 GB) e FFmpeg com libass — continua sendo executado localmente.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Tipos, testes e build (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Falha só com achados altos/críticos; moderados ficam registrados no roadmap (SEC-004).
+      - run: npm audit --audit-level=high
+
+  worker:
+    name: Testes do worker (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: workers/transcription/requirements*.txt
+      - run: pip install -r workers/transcription/requirements-dev.txt
+      - run: python -m pytest workers/transcription/tests
+      - run: pip install pip-audit && pip-audit --progress-spinner off

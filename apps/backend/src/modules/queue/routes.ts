@@ -11,6 +11,7 @@ export function registerQueueRoutes(app: FastifyInstance, ctx: AppContext) {
     return {
       paused: queue().isPaused(),
       running: queue().runningCount(),
+      lowMemory: queue().isLowMemory(),
       jobs: jobs.map((j) => ({ ...j, project: db.projects.get(j.projectId) })),
     };
   });

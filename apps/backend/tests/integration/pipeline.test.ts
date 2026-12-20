@@ -17,22 +17,30 @@ import type { FastifyInstance } from 'fastify';
 const FIXTURE = path.resolve(__dirname, '../../../../tests/fixtures/jfk.mp4');
 const HAS_FIXTURE = fs.existsSync(FIXTURE);
 
+// Com REQUIRE_E2E=1 a ausência da fixture é falha, não "skipped" (TEST-001).
+if (!HAS_FIXTURE && process.env.REQUIRE_E2E === '1') {
+  throw new Error(`Fixture ausente: ${FIXTURE}. Veja "Teste de integração" no README para obtê-la.`);
+}
+
 describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
   let server: FastifyInstance;
   let runner: QueueRunner;
   let baseUrl: string;
   let storage: string;
+  let db: ReturnType<typeof createDatabase> | undefined;
 
   beforeAll(async () => {
     storage = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-it-'));
     process.env.STORAGE_DIR = storage;
+    // Saída isolada: o teste nunca escreve em "Meus Projetos/" do repositório (DEVOPS-002).
+    process.env.OUTPUT_DIR = path.join(storage, 'out');
     process.env.MODELS_DIR = path.resolve(__dirname, '../../../../storage/models');
     process.env.HOST = '127.0.0.1';
     const config = loadConfig();
-    for (const d of [config.paths.projects, config.paths.temporary, config.paths.exports, config.paths.models]) {
+    for (const d of [config.paths.projects, config.paths.temporary, config.paths.models]) {
       fs.mkdirSync(d, { recursive: true });
     }
-    const db = createDatabase(path.join(storage, 'test.db'));
+    db = createDatabase(path.join(storage, 'test.db'));
     const settings = new SettingsService(db.settings);
     settings.update({ transcription: { model: 'small' }, general: { autoCleanupAudio: false } });
     const ctx = { config, db, settings } as AppContext;
@@ -49,6 +57,8 @@ describe.skipIf(!HAS_FIXTURE)('pipeline E2E', () => {
   afterAll(async () => {
     runner?.stop();
     await server?.close();
+    db?.close();
+    if (storage) fs.rmSync(storage, { recursive: true, force: true });
   });
 
   it('executa o fluxo completo: upload → transcrição → tradução → SRT PT-BR', async () => {

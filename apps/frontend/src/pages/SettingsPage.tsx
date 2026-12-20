@@ -110,6 +110,11 @@ export function SettingsPage() {
             onChange={(e) => patch('transcription', 'vad', e.target.checked)} className="accent-accent" />
           Detecção de voz (VAD) — ignora silêncio
         </label>
+        <label className="flex items-center gap-2 text-sm text-zinc-300">
+          <input type="checkbox" checked={settings.transcription.conditionOnPreviousText}
+            onChange={(e) => patch('transcription', 'conditionOnPreviousText', e.target.checked)} className="accent-accent" />
+          Usar o texto anterior como contexto (desative se houver repetições)
+        </label>
       </section>
 
       <section className="grid gap-4 rounded-xl border border-line-soft bg-surface-1 p-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -168,6 +173,10 @@ export function SettingsPage() {
         <Field label="Processamentos simultâneos">
           <NumberField value={settings.performance.concurrency} min={1} max={4}
             onChange={(v) => patch('performance', 'concurrency', v)} />
+        </Field>
+        <Field label="Não iniciar novos vídeos com memória livre abaixo de (MB)">
+          <NumberField value={settings.performance.pauseOnLowMemoryMb} min={256} max={65536}
+            onChange={(v) => patch('performance', 'pauseOnLowMemoryMb', v)} />
         </Field>
         <label className="flex items-center gap-2 text-sm text-zinc-300">
           <input type="checkbox" checked={settings.general.autoCleanupAudio}

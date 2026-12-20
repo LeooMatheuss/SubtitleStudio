@@ -3,7 +3,7 @@
 > **Responde:** "O que estamos construindo e como funciona atualmente?"
 > Referência descritiva. Normas de engenharia: [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md). Problemas e evolução: [TECHNICAL_ROADMAP.md](TECHNICAL_ROADMAP.md).
 >
-> **Base de evidências:** investigação inicial sobre o commit `c2c0fd5` e revalidação sobre `e9507c3` (branch `main`), ambas em 2026-12-20. Tudo o que está aqui foi confirmado no código, salvo quando marcado como **[não verificado]**. Na revalidação, os comportamentos de API da §9 foram reproduzidos com `app.inject` em banco `:memory:` (sem tocar `storage/` nem `Meus Projetos/`).
+> **Base de evidências:** investigação sobre `c2c0fd5`, revalidação sobre `e9507c3` e atualização após as correções da branch `fix/ajustes-roadmap` (todas em 2026-12-20). Tudo o que está aqui foi confirmado no código ou em teste, salvo quando marcado como **[não verificado]**.
 
 ---
 
@@ -15,7 +15,7 @@
 | Descrição | Aplicação local (servidor + interface web no mesmo computador) que transcreve, traduz e legenda vídeos/áudios com modelos de IA executados offline |
 | Problema resolvido | Gerar legendas sincronizadas em PT-BR para vídeos em outros idiomas sem enviar mídia a serviços em nuvem e sem exigir conhecimento de terminal ou de parâmetros de IA |
 | Público-alvo | Usuário individual em desktop Linux (uso pessoal). Não há multiusuário nem autenticação |
-| Estágio | Protótipo funcional de uso pessoal. README declara Fases 1 e 2 concluídas e Fase 3 parcial. Sem CI, sem releases, sem tags |
+| Estágio | Protótipo funcional de uso pessoal. README declara Fases 1 e 2 concluídas e Fase 3 parcial. CI configurado (GitHub Actions) mas ainda não observado rodando no GitHub; sem releases, sem tags |
 | Escopo atual | Importação → extração de áudio → transcrição (Faster-Whisper) → tradução (NLLB-200 ou Ollama) → sincronização → edição visual → exportação SRT/VTT e vídeo com legenda queimada (burn-in) |
 | Fora do escopo atual | Execução multiusuário, acesso remoto, SaaS, Windows/macOS (não testados), faixa de legenda selecionável (soft-sub) |
 
@@ -32,7 +32,7 @@
 
 **Diferenciais:** 100% local após o download dos modelos; tradução por frase com redistribuição proporcional que preserva timestamps ([ADR 0002](docs/adr/0002-sincronizacao-e-traducao-contextual.md)); fila persistente com retomada por artefatos; escrita atômica do vídeo final.
 
-**Limitações conhecidas (detalhes na seção 13):** sem autenticação (depende de escutar só em loopback); NLLB-200 é não comercial; modelo recarregado a cada tarefa; algumas configurações da UI não têm efeito.
+**Limitações conhecidas (detalhes na seção 13):** sem autenticação (depende de loopback + validação de `Host`/`Origin`); NLLB-200 é não comercial; modelo recarregado a cada tarefa.
 
 ## 3. Estado atual de desenvolvimento
 
@@ -41,29 +41,31 @@ Legenda: **V** = implementada e verificada (teste automatizado ou execução nes
 | Funcionalidade | Estado | Evidência |
 |---|---|---|
 | Upload multipart em streaming, hash SHA-256, validação ffprobe, detecção de duplicado | V | `uploads/routes.ts`; teste de integração (requer fixture local) |
-| Fila persistente (`jobs`), retomada após reinício, 1 nova tentativa (`MAX_ATTEMPTS = 2`) | I | `queue/runner.ts` |
+| Fila persistente (`jobs`), retomada após reinício, 1 nova tentativa (`MAX_ATTEMPTS = 2`) | V | `queue-runner.test.ts` (nova tentativa, exclusão concorrente); retomada após reinício só por leitura de código |
 | Extração de áudio (FFmpeg) | V | integração |
 | Transcrição Faster-Whisper (tiny…large-v3), VAD, palavras, confiança, deduplicação | V | integração + `test_worker.py` |
 | Tradução NLLB-200 por frases com redistribuição | V | integração + `subtitles.test.ts` |
-| Tradução via Ollama (`/api/generate`) | I | `translation/ollama.ts`; sem teste |
-| Pular tradução quando origem = destino | I | `runner.ts` |
+| Tradução via Ollama (`/api/generate`), com timeout `OLLAMA_TIMEOUT_MS` | P/V | Timeout, cancelamento e erro de conexão testados com servidor local (`translation-and-files.test.ts`); tradução com um Ollama real **[não verificado]** |
+| Pular tradução quando origem = destino | V | `queue-runner.test.ts` (worker simulado) |
 | Ajuste de tempos (sem sobreposição, duração mínima, CPS) e quebra de linhas | V | `subtitles.test.ts` |
 | Download SRT/VTT renderizado a partir dos segmentos atuais | V | integração |
 | Streaming de mídia com HTTP Range | V | integração |
 | Editor: editar texto/tempo, dividir, unir, duplicar, excluir, inserir, deslocar, buscar/substituir | V (backend) / I (UI) | `subtitle-ops.test.ts`, integração; UI não tem testes |
 | Estilo por projeto + presets | V (persistência) / I (UI) | integração; `StylePanel.tsx` |
 | Burn-in em `Meus Projetos/` com escrita atômica e marcador `.subtitle-studio` | V | `ass.test.ts`, integração |
-| Abrir pasta no gerenciador de arquivos (`xdg-open`) | I | Linux apenas |
-| Download de modelos pela UI (Hugging Face) | I | `system/routes.ts`, `models.py` |
-| Diagnóstico de sistema (`/api/system/info`, `scripts/doctor.sh`) | I | — |
-| Tela **Fila**: listar, pausar, retomar | V | `tests/queue-routes.test.ts` + verificação manual da tela (corrigido em ENG-001, 2026-12-20) |
-| Configuração "Idioma de origem padrão" e "Idioma de destino" | **P — sem efeito** | Salvas em `settings`, mas o pipeline usa `project.sourceLanguage`/`targetLanguage` (fixos em `auto`/`pt-BR` no upload). Ver ENG-004 |
-| Settings `conditionOnPreviousText` e `performance.pauseOnLowMemoryMb` | **P — sem efeito** | Existem no schema/tipos, não são lidos pelo runner/worker |
+| Abrir pasta no gerenciador de arquivos (`xdg-open` via `launchDetached`; 501 se indisponível) | I | Linux apenas |
+| Download de modelos pela UI (Hugging Face, commit fixo por modelo) | V | Download real do `tiny` com revisão fixada; validação da rota testada |
+| Diagnóstico de sistema (`/api/system/info` com cache de 60 s, `scripts/doctor.sh`) | V (API) / I (script) | `routes.test.ts` (cache) |
+| Tela **Fila**: listar, pausar, retomar, aviso de memória baixa | V | `queue-routes.test.ts`, `routes.test.ts` + verificação manual (pausar pela tela) |
+| Configurações "Idioma de origem padrão" e "Idioma de destino" | V | Aplicadas ao projeto no upload; a tela Novo projeto parte do padrão (`routes.test.ts`, `queue-runner.test.ts`) |
+| "Usar o texto anterior como contexto" (`conditionOnPreviousText`) | V | Enviado ao worker (`condition_on_previous_text`); exibido em Configurações |
+| "Não iniciar novos vídeos com memória livre abaixo de" (`pauseOnLowMemoryMb`) | V | `QueueRunner.tick` retém jobs; `GET /api/queue` expõe `lowMemory` |
+| Backup do banco e dos projetos (`npm run backup`) | V | Testado com storage temporário (integridade `ok`) |
 | Exclusão em lote / limpeza por status | I | `DELETE /api/projects` |
 | Faixa de legenda selecionável (MKV soft-sub) | PL | README, Fase 3 |
 | Lote avançado, controle de recursos, exportação em lote | PL | README, Fase 4 |
 | Glossário, diagnóstico ampliado, preparação SaaS | PL | README, Fase 5 |
-| `storage/exports/` | D (de fato) | Diretório criado e exibido em `/api/system/info`, mas nada grava nele desde a ADR 0005 |
+| `storage/exports/` | D (removido) | Não é mais criado nem exibido; a saída é `OUTPUT_DIR` desde a ADR 0005 |
 
 ## 4. Stack tecnológica
 
@@ -78,17 +80,17 @@ Versões **instaladas** (via `npm ls` / `pip list` em 2026-12-20). Ranges declar
 | Banco | better-sqlite3 (SQLite, WAL) | 13.0.3 |
 | Config | dotenv | 18.0.9 |
 | Testes backend | Vitest; tsx (dev) | 5.0.5; 4.23.15 |
-| Frontend | React / React Router / Vite / Tailwind CSS / lucide-react | 19.3.1 / 7.18.4 / 8.3.5 / 4.3.3 / 1.61.0 |
+| Frontend | React / React Router / Vite / Tailwind CSS / lucide-react | 19.3.1 / 7.18.8 / 8.4.4 / 4.3.3 / 1.61.0 (React Router e Vite atualizados por `npm audit fix`) |
 | Worker IA | Python | 3.14.4 local (README diz "3.10+" — **[não verificado]** em 3.10) |
 | Transcrição | faster-whisper / ctranslate2 / av (fixado) / onnxruntime (transitivo, VAD) | 1.2.1 / 4.8.3 / 18.1.0 / 1.31.1 |
 | Tradução | NLLB-200-distilled-600M CT2 int8 + sentencepiece | sentencepiece 0.2.2 |
-| Modelos | huggingface-hub | 1.33.0 (range `>=0.21,<2`) |
+| Modelos | huggingface-hub; filelock (transitiva, piso `>=4.3.0` por segurança) | 1.33.0 (range `>=0.21,<2`); 4.7.0 |
 | Hardware | psutil | 7.2.2 |
 | Testes worker | pytest | 9.1.1 |
 | Mídia | FFmpeg/ffprobe com libass | 8.0.1 local (README: ≥ 5) |
 | Opcional | Ollama (LLM local) | externo, não instalado pelo projeto |
 
-Não existem: Docker, CI/CD, linter/formatter configurado (ESLint, Prettier, Ruff), ORM, cache externo, fila externa, autenticação.
+CI: GitHub Actions (`.github/workflows/ci.yml`). Não existem: Docker, linter/formatter configurado (ESLint, Prettier, Ruff), ORM, cache externo, fila externa, autenticação.
 
 ## 5. Arquitetura do sistema
 
@@ -98,7 +100,7 @@ Não existem: Docker, CI/CD, linter/formatter configurado (ESLint, Prettier, Ruf
 flowchart LR
   UI["Frontend React (SPA)\napps/frontend"] -- "HTTP /api (polling)" --> API
   subgraph Node["Processo Node.js (apps/backend)"]
-    API["Fastify: rotas + hook Host + error handler"]
+    API["Fastify: rotas + hook Host/Origin + error handler"]
     Q["QueueRunner\n(loop 1,5 s)"]
     SUB["modules/subtitles\nsegmentação, timing, SRT/VTT/ASS"]
     REPO["Repositórios\n(interfaces + SQLite)"]
@@ -121,12 +123,13 @@ flowchart LR
 | Camada | Local | Responsabilidade |
 |---|---|---|
 | Entrada | `index.ts` | Carrega config, cria diretórios, abre DB, monta servidor, inicia fila, trata SIGINT/SIGTERM |
-| HTTP | `server.ts`, `modules/*/routes.ts`, `modules/projects/media.ts` | Rotas, validação Zod, hook anti-DNS-rebinding, handler de erros, SPA estática |
+| HTTP | `server.ts`, `modules/*/routes.ts`, `modules/projects/media.ts` | Rotas, validação Zod, hook `Host`/`Origin`, handler de erros, SPA estática |
 | Orquestração | `modules/queue/runner.ts` | Fila, pipeline, export, cancelamento (`AbortController`) |
 | Domínio | `modules/subtitles/*`, `modules/export/ass.ts`, `modules/translation/*` | Algoritmos puros de legenda; provedores de tradução (`TranslationProvider`) |
+| Saída | `modules/export/subtitle-files.ts`, `modules/export/output.ts` | SRT/VTT internos (único ponto de gravação) e entregáveis em `OUTPUT_DIR` |
 | Integração | `modules/transcription/client.ts`, `modules/media/*`, `services/process.ts` | Worker Python, FFmpeg/ffprobe, execução segura de processos |
 | Persistência | `database/*` | Migrations, interfaces de repositório e implementação SQLite |
-| Utilitários | `utils/paths.ts`, `utils/errors.ts` | `safeJoin`, validação de UUID, saneamento de nomes, `AppError` |
+| Utilitários | `utils/paths.ts`, `utils/errors.ts`, `utils/languages.ts` | `safeJoin`, validação de UUID, saneamento de nomes, `AppError`/`conflict`, lista branca de idiomas |
 | Configuração | `config/env.ts` | `.env` → Zod → objeto `AppConfig` com caminhos absolutos |
 
 **Contexto compartilhado:** `AppContext { config, db, settings, queue, log }` é passado às funções `register*Routes`. `ctx.queue` é atribuído **depois** de `buildServer()` — rotas devem acessá-lo de forma preguiçosa (`() => ctx.queue`), como em `projects/routes.ts`, `queue/routes.ts` e `system/routes.ts`.
@@ -142,12 +145,15 @@ flowchart LR
 | `apps/backend/` | API Fastify, fila, domínio de legendas, persistência. `tests/` (Vitest) e `tests/integration/` (E2E real) |
 | `apps/frontend/` | SPA React + Vite + Tailwind. Build em `apps/frontend/dist`, servido pelo backend |
 | `workers/transcription/` | Worker Python: `main.py`, `adapters/protocol.py` (protocolo), `services/` (hardware, modelos, transcrição, NLLB), `tests/` |
-| `scripts/` | `install.sh` (dependências, venv, build), `start.sh` (produção local), `dev.sh` (backend + Vite), `doctor.sh` (diagnóstico) |
+| `scripts/` | `install.sh` (dependências, venv, build), `start.sh` (produção local), `dev.sh` (backend + Vite), `doctor.sh` (diagnóstico), `fixtures.sh` (mídia do E2E com checksum), `backup.sh` (banco + projetos) |
+| `.github/workflows/ci.yml` | CI: typecheck, testes, build, auditoria de dependências |
+| `apps/backend/tests/helpers/app.ts` | Servidor de teste com o mesmo wiring de `index.ts` (SQLite `:memory:`, diretórios temporários) |
 | `docs/adr/` | ADRs 0001–0005 (decisões vigentes) |
 | `docs/assets/logo.svg` | Identidade visual provisória |
 | `storage/` | Dados de runtime (DB, projetos, temporários, modelos). Só os `.gitkeep` são versionados |
-| `tests/fixtures/` | Mídia de teste (`jfk.mp4`, `jfk.flac`) — **ignorada pelo Git**; presente na máquina do desenvolvedor, mas um clone novo precisa obtê-la manualmente (TEST-001) |
-| `Meus Projetos/` | Pasta de saída padrão (`OUTPUT_DIR`). **Atualmente contém 3 projetos de teste versionados** (ver DEVOPS-002) |
+| `backups/` | Destino padrão do `npm run backup` (ignorado pelo Git) |
+| `tests/fixtures/` | Mídia de teste (`jfk.mp4`, `jfk.flac`) — **ignorada pelo Git**; obtida/gerada por `npm run fixtures` (jfk.flac do repositório openai/whisper com SHA-256 conferido; jfk.mp4 gerado pelo FFmpeg) |
+| `Meus Projetos/` | Pasta de saída padrão (`OUTPUT_DIR`), ignorada pelo Git. Os 3 projetos de teste antes versionados foram desversionados (ficam no disco e no histórico — DEVOPS-004) |
 | `.env.example` | Modelo de configuração (sem segredos) |
 | `AGENTS.md` | Notas curtas para agentes (stack, comandos, convenções) |
 
@@ -155,22 +161,23 @@ flowchart LR
 
 ### 7.1 Importação
 - **Ator:** usuário (Dashboard ou `/novo`). **Entrada:** 1..N arquivos via `POST /api/uploads` (multipart, campo `files`).
-- **Processamento:** para cada parte: nome saneado (`sanitizeDisplayName`), extensão normalizada (`safeExtension`), gravação streaming em `storage/temporary/upload-<uuid><ext>` com SHA-256 incremental; `ffprobe` (JSON); `validateImport` (extensão suportada, contêiner esperado, faixa de áudio obrigatória); `rename` para `storage/projects/<uuid>/source<ext>`; `INSERT` em `projects` com status `imported`.
+- **Processamento:** para cada parte: nome saneado (`sanitizeDisplayName`), extensão normalizada (`safeExtension`), gravação streaming em `storage/temporary/upload-<uuid><ext>` com SHA-256 incremental; `ffprobe` (JSON); `validateImport` (extensão suportada, contêiner esperado, faixa de áudio obrigatória); `rename` para `storage/projects/<uuid>/source<ext>`; `INSERT` em `projects` com status `imported` e idiomas de origem/destino padrão das Configurações.
 - **Regras:** extensões de vídeo `mp4 mkv mov avi webm m4v`, áudio `mp3 wav m4a aac flac ogg`; limite `MAX_UPLOAD_MB` por arquivo e `MAX_BATCH_FILES` (≤ 100) por lote; duplicados por hash **não** são bloqueados, apenas marcados em `duplicate_of`.
 - **Saída:** `{ results: [{ filename, ok, projectId?, error?, duplicateOf? }] }` — falha de um arquivo não interrompe os demais (HTTP 200 com `ok:false`).
 - **Erros:** temporário removido; mensagem amigável no item; log `warn`.
 
 ### 7.2 Processamento (job `process`)
-- **Entrada:** `POST /api/projects/:id/process` com `{ sourceLanguage?, model?, provider?, targetLanguage? }` (todos opcionais).
+- **Entrada:** `POST /api/projects/:id/process` com `{ sourceLanguage?, model?, provider?, targetLanguage? }` (todos opcionais; idiomas validados por lista branca — `auto` só na origem). Os idiomas efetivos são gravados no projeto no início do processamento.
+- **Início:** o `QueueRunner` só inicia um job se a fila não estiver pausada, houver vaga de concorrência e a memória livre (`os.freemem()`) estiver acima de `performance.pauseOnLowMemoryMb`.
 - **Processamento** (`QueueRunner.pipeline`), com progresso gravado em `projects.progress/stage_message`:
   1. `preparing_audio`: se não existir `audio.wav`, FFmpeg → WAV 16 kHz mono.
-  2. `transcribing`: se não existir `transcript.json`, worker `transcribe`; resultado salvo em `transcript.json`.
+  2. `transcribing`: se não existir `transcript.json`, worker `transcribe` (idioma pedido, modelo, dispositivo, VAD, `condition_on_previous_text`); resultado salvo em `transcript.json`.
   3. Segmentação por palavras (`buildSourceCues`). Zero cues → erro "Nenhuma fala detectada".
   4. `translating`: se idioma base de origem = destino, pula; senão `NllbTranslationProvider` (padrão) ou `OllamaTranslationProvider`.
-  5. `syncing`: `fixTiming`, substitui segmentos no banco (transação), grava SRT/VTT em `storage/projects/<id>/`; apaga `audio.wav` se `general.autoCleanupAudio`.
+  5. `syncing`: `fixTiming`, substitui segmentos no banco (transação), grava SRT/VTT em `storage/projects/<id>/` via `writeProjectSubtitles` (idioma fora da lista branca vira `und`); apaga `audio.wav` se `general.autoCleanupAudio`.
   6. Status `awaiting_review` e enfileiramento automático de um job `export`.
 - **Retomada:** etapas pulam se o artefato existir (ADR 0004). Na inicialização, jobs `running` → `queued` e projetos em etapa ativa → `queued`.
-- **Erros:** exceção → job `queued` (1ª falha, nova tentativa) ou `failed`; cancelamento → `cancelled`; mensagem truncada em 500 caracteres em `projects.error`.
+- **Erros:** exceção → job `queued` (1ª falha, nova tentativa) ou `failed`; cancelamento → `cancelled`; mensagem truncada em 500 caracteres em `projects.error`. Se o projeto foi excluído durante o processamento, o `catch` apenas encerra (o cascade já removeu o job).
 
 ### 7.3 Salvamento do vídeo (job `export`)
 - **Entrada:** automático após o processamento, ou `POST /api/projects/:id/save`.
@@ -179,7 +186,7 @@ flowchart LR
 - **Erros:** projeto volta a `awaiting_review` com `unsaved_changes = 1` e mensagem; o temporário é sempre removido. Export **não** tem nova tentativa automática.
 
 ### 7.4 Edição
-- `PATCH /api/segments/:id` (texto, tempos, revisão) e `POST /api/projects/:id/segments/batch` (`split|merge|delete|duplicate|insert|shift|replace`). Operações em `subtitles/ops.ts` são puras; o resultado substitui todos os segmentos do projeto; marca `unsaved_changes`; regrava SRT/VTT internos.
+- `PATCH /api/segments/:id` (texto, tempos, revisão; 404 se não existir, 400 se fim ≤ início) e `POST /api/projects/:id/segments/batch` (`split|merge|delete|duplicate|insert|shift|replace`). Operações em `subtitles/ops.ts` são puras; o resultado substitui todos os segmentos do projeto; marca `unsaved_changes`; regrava SRT/VTT internos.
 - `PUT /api/projects/:id/style` mescla o patch ao estilo atual.
 - Downloads `GET /api/projects/:id/subtitles/<nome>.<lang>.<srt|vtt>` são sempre renderizados a partir do banco.
 
@@ -188,7 +195,7 @@ flowchart LR
 - `DELETE /api/projects` com `ids` ou `status`: ignora projetos com job ativo e os informa em `skipped`.
 
 ### 7.6 Modelos e diagnóstico
-- `GET /api/models` (worker `list_models`), `POST /api/models/download` (download em background; estado mantido **apenas em memória** no processo Node), `GET /api/system/info` (worker `system_info` + versão do FFmpeg + espaço em disco).
+- `GET /api/models` (worker `list_models`), `POST /api/models/download` (validado por Zod; download em background do commit fixado; estado mantido **apenas em memória** no processo Node), `GET /api/system/info` (worker `system_info` + versão do FFmpeg, em cache por 60 s ou até `?refresh=1`; espaço em disco sempre atual).
 
 ## 8. Modelo de dados
 
@@ -243,20 +250,19 @@ erDiagram
 - **Migrations:** array `MIGRATIONS` em `database/db.ts`, aplicado em transação, versão em `PRAGMA user_version` (atualmente 3). Somente avanço; sem rollback.
 - **Artefatos fora do banco:** `storage/projects/<id>/` contém `source.<ext>`, `audio.wav` (temporário), `transcript.json`, `*.srt/*.vtt`, `burn.ass`. Esses arquivos são parte do estado (retomada).
 - **Configurações:** uma única linha `settings.app_settings` (JSON). Leitura inválida → padrões silenciosamente.
-- **Backup/retenção:** não implementados. Dados permanecem até exclusão manual.
+- **Backup:** `npm run backup` (banco pela API de backup do SQLite + `storage/projects/`). **Retenção:** dados permanecem até exclusão manual.
+- **Integridade de enums:** `status`, `type` e `review_status` não têm `CHECK` (adicionar exigiria reconstruir as tabelas); a validação é do código (Zod + tipos). Decisão registrada no roadmap §9.
 
 ## 9. APIs e integrações
 
-**API interna:** REST JSON sob `/api`, sem versionamento, sem autenticação. Proteção: servidor em `127.0.0.1` + hook que recusa `Host` fora de `ALLOWED_HOSTS` (403). Erros: `{ error: <código>, message: <texto PT-BR> }`. Lista completa de rotas no [README](README.md#api-rest); divergências conhecidas:
+**API interna:** REST JSON sob `/api`, sem versionamento, sem autenticação. Lista completa de rotas no [README](README.md#api-rest). Contrato atual (coberto por `apps/backend/tests/routes.test.ts`):
 
-| Rota | Observação |
+| Aspecto | Comportamento |
 |---|---|
-| `POST /api/models/download` | Erros de validação retornam **HTTP 200** com `{ error }` (fora do contrato); requisição sem corpo → 500 (reproduzido) |
-| `PATCH /api/segments/:id` | Segmento inexistente → 500 em vez de 404 (reproduzido); não valida `startMs < endMs` |
-| `GET /api/projects?sort=` | Valor fora de `created_desc|created_asc|name|duration` gera `ORDER BY undefined` → 500 com `error: "SQLITE_ERROR"` (reproduzido; o handler global repassa o `code` de erros internos) |
-| `POST /api/projects/:id/process` | `sourceLanguage`/`targetLanguage` aceitam qualquer string ≤ 10 (ex.: `../../../x` → 200, gravado nas opções do job — reproduzido; a escrita do arquivo não foi executada). Ver SEC-001 |
-| `POST …/process` e `…/save` com job ativo | Respondem **400** `already_queued` (o padrão da API prevê 409 para conflito de estado) |
-| Todas as rotas | Requisição sem cabeçalho `Host` ou com `Origin` de outro site é aceita (reproduzido em `GET /api/health` e `POST /api/queue/pause`). Ver SEC-002 |
+| Proteção | Servidor em `127.0.0.1`; hook `onRequest` recusa `Host` ausente ou fora de `ALLOWED_HOSTS` e, em `POST/PATCH/PUT/DELETE`, `Origin` cujo host não está nessa lista (inclusive `null`) → 403. Sem `Origin` (curl, scripts) é aceito |
+| Erros | `{ error: <código>, message: <texto PT-BR> }`; 400 validação (`validation_error`, `invalid_timing`…), 404 inexistente, 409 conflito (`already_queued`, `not_running`), 501 `open_folder_unavailable`, 500 sempre `internal_error` |
+| Validação | Zod em `body`/`query`; idiomas por lista branca; `GET /api/projects` com `sort`/`limit`/`offset` inválidos cai nos padrões |
+| Histórico | Antes das correções de 2026-12-20 havia 500 em segmento inexistente, `sort` inválido e download sem corpo; erro com HTTP 200; `SQLITE_ERROR` exposto; idioma livre usado em nome de arquivo; `Origin` externo aceito (ver roadmap §8) |
 
 **Integrações externas:**
 
@@ -264,8 +270,8 @@ erDiagram
 |---|---|---|---|
 | FFmpeg/ffprobe | Probe, extração de áudio, burn-in | — | Precisa de libass; binário via `FFMPEG_BIN`/`FFPROBE_BIN` |
 | Worker Python | Transcrição, tradução, modelos, diagnóstico | — | Novo processo por tarefa; modelo recarregado a cada vez; `/api/system/info` também dispara o worker (a tela de Configurações faz polling a cada 10 s) |
-| Hugging Face Hub | Download de `Systran/faster-whisper-<id>` e `JustFrederik/nllb-200-distilled-600M-ct2-int8` | Anônima | Sem fixação de revisão/checksum (SEC-003); repositório NLLB é de terceiro |
-| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:3b` | — | Opcional; sem timeout próprio além do cancelamento |
+| Hugging Face Hub | Download de `Systran/faster-whisper-<id>` e `JustFrederik/nllb-200-distilled-600M-ct2-int8`, cada um em commit fixo (`revision` em `services/models.py`) | Anônima | Repositório NLLB é de terceiro; atualizar um modelo exige trocar o SHA e retestar |
+| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:3b` | — | Opcional; timeout por chamada `OLLAMA_TIMEOUT_MS` (padrão 180 s) + cancelamento |
 | `xdg-open` | Abrir pasta de saída | — | Linux com ambiente gráfico |
 
 ## 10. Configuração e execução
@@ -299,17 +305,19 @@ Modelos: tela **Modelos de IA** ou `echo '{"task":"download_model","params":{"ki
 | `WORKER_DIR` | `./workers/transcription` | |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | |
+| `OLLAMA_TIMEOUT_MS` | `180000` | 1 000 – 3 600 000 |
 
 Nenhuma variável contém segredo hoje. Preferências de processamento (modelo, dispositivo, regras de legenda, concorrência) ficam na tabela `settings`, editadas pela tela **Configurações**.
 
-**Testes:** ver [ENGINEERING_STANDARDS.md §8](ENGINEERING_STANDARDS.md#8-testes-e-qualidade). **Build:** `npm run build` (frontend `tsc --noEmit && vite build`; backend `tsc -p tsconfig.build.json` → `apps/backend/dist`). **Docker:** inexistente. **Banco:** criado/migrado automaticamente na inicialização.
+**Testes:** ver [ENGINEERING_STANDARDS.md §8](ENGINEERING_STANDARDS.md#8-testes-e-qualidade); mídia do E2E com `npm run fixtures`. **Backup:** `npm run backup`. **Build:** `npm run build` (frontend `tsc --noEmit && vite build`; backend `tsc -p tsconfig.build.json` → `apps/backend/dist`). **Docker:** inexistente. **Banco:** criado/migrado automaticamente na inicialização.
 
 ## 11. Ambientes
 
 | Ambiente | Existe? | Descrição |
 |---|---|---|
 | Desenvolvimento | Sim | `scripts/dev.sh`; mesmo `.env` e mesmo `storage/` da produção local |
-| Testes | Parcial | Unitários usam SQLite `:memory:`; integração cria `STORAGE_DIR` temporário, mas usa os modelos reais de `storage/models` e **não isola `OUTPUT_DIR`** (escreve em `Meus Projetos/` do repositório — DEVOPS-002) |
+| Testes | Sim | Unitários/rotas usam SQLite `:memory:` e diretórios temporários; integração usa `STORAGE_DIR` e `OUTPUT_DIR` temporários (removidos ao final) e os modelos reais de `storage/models` (somente leitura) |
+| CI | Configurado, não observado | GitHub Actions em `ubuntu-latest` (Node 22, Python 3.14), sem modelos nem E2E. Ainda não executado no GitHub nesta data |
 | Homologação | Não | — |
 | Produção | Somente "produção local" | `scripts/start.sh` na máquina do usuário. Não há implantação em servidor |
 
@@ -326,7 +334,7 @@ Decisões formais vivem em `docs/adr/`. Resumo e decisões implícitas identific
 | [ADR-0003](docs/adr/0003-modelos-e-licenca.md) | Faster-Whisper `small` INT8 padrão; NLLB-200 600M CT2 int8; `av==18.1.0` | Sem PyTorch; CPU sem CUDA | NLLB é CC-BY-NC (bloqueia uso comercial) | M2M100, MADLAD-400, APIs | Vigente |
 | [ADR-0004](docs/adr/0004-persistencia-e-fila.md) | SQLite atrás de repositórios; fila na tabela `jobs`; retomada por artefatos; concorrência 1 | Uso local, simplicidade, futura troca por PostgreSQL | Fila por polling; um único processo | Fila externa | Vigente |
 | [ADR-0005](docs/adr/0005-saida-de-video.md) | Burn-in via ASS + libass em `Meus Projetos/`, escrita atômica, marcador de pasta | Entregável visível ao usuário | Re-render completo a cada salvamento | Soft-sub (planejado) | Vigente |
-| IMP-01 | Sem autenticação; segurança baseada em bind `127.0.0.1` + validação de `Host` | Aplicação pessoal local | Qualquer processo local ou página que consiga requisições "simples" ao loopback pode acionar a API (SEC-002) | Token local, sessão | Vigente, **implícita (sem ADR)** |
+| IMP-01 | Sem autenticação; segurança baseada em bind `127.0.0.1` + validação de `Host` e de `Origin` (desde 2026-12-20) | Aplicação pessoal local | Bloqueia DNS rebinding e ações disparadas por outros sites; outros processos locais ainda podem usar a API | Token local, sessão | Vigente, **implícita (sem ADR)** |
 | IMP-02 | Atualização da UI por polling HTTP (`usePoll`), sem WebSocket/SSE | Simplicidade | Carga constante, inclusive disparos do worker em `/api/system/info` | SSE | Vigente, implícita |
 | IMP-03 | Migrations embutidas em código (`MIGRATIONS[]` + `user_version`) | Sem ferramenta extra | Sem rollback; ordem é contrato | Ferramenta de migração | Vigente, implícita |
 | IMP-04 | Monorepo npm workspaces; backend serve o build do frontend na mesma porta | Uma porta, um processo | Frontend precisa ser buildado antes de `start.sh` | Servidores separados | Vigente, implícita |
@@ -336,13 +344,13 @@ Recomendações de mudança **não** estão nesta tabela; ficam no roadmap até 
 ## 13. Restrições e limitações
 
 - **Plataforma:** apenas Linux testado (`xdg-open`, scripts bash, caminhos POSIX). Windows/macOS **[não verificado]**.
-- **Segurança:** sem autenticação/autorização; sem proteção CSRF/Origin; ver SEC-001..SEC-004 no roadmap.
+- **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. 2 vulnerabilidades moderadas aceitas em `glob`/`minimatch` (via `@fastify/static`) — SEC-005.
 - **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial; o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
 - **Desempenho:** modelo carregado a cada job; concorrência máx. 4 (padrão 1); upload limitado a 10 GB/arquivo; respostas Range limitadas a 8 MB.
-- **Robustez:** estado de downloads de modelo é só em memória; jobs `export` não têm nova tentativa; o `QueueRunner` não trata falhas dentro do próprio bloco `catch` de `execute` (risco de rejeição não tratada ao excluir projeto em processamento — ENG-003).
-- **Operação:** sem backup, sem rotação de logs (stdout do Fastify/pino), sem métricas, sem CI.
-- **Funcionalidades ausentes:** soft-sub, glossário, lote avançado, controle de memória (setting existe, não age).
-- **Documentação:** README cita "Python 3.10+" enquanto o ambiente e o `AGENTS.md` usam 3.14; tabela de ADRs do README omite a ADR 0005; README termina com duas linhas de comando soltas (`pkill …`, `./scripts/start.sh`) — DOC-001.
+- **Robustez:** estado de downloads de modelo é só em memória (perdido ao reiniciar; download não cancelável); jobs `export` não têm nova tentativa automática (o usuário refaz com **Salvar vídeo**).
+- **Operação:** backup manual por script (sem agendamento); sem rotação de logs (stdout do Fastify/pino); sem métricas; CI sem o E2E real.
+- **Funcionalidades ausentes:** soft-sub, glossário, lote avançado.
+- **Compatibilidade Python:** o README pede 3.10+ e o `install.sh` não confere a versão; só 3.14 foi testado **[não verificado em 3.10–3.13]**.
 
 ## 14. Glossário
 

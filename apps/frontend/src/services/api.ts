@@ -110,7 +110,7 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  queue: () => req<{ paused: boolean; running: number; jobs: Job[] }>('/api/queue'),
+  queue: () => req<{ paused: boolean; running: number; lowMemory: boolean; jobs: Job[] }>('/api/queue'),
   pauseQueue: () => req('/api/queue/pause', { method: 'POST' }),
   resumeQueue: () => req('/api/queue/resume', { method: 'POST' }),
 

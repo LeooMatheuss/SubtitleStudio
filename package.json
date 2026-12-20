@@ -15,7 +15,9 @@
     "typecheck": "npm run typecheck -w apps/backend && npm run typecheck -w apps/frontend",
     "test": "npm run test -w apps/backend",
     "test:integration": "npm run test:integration -w apps/backend",
-    "dev": "./scripts/dev.sh"
+    "dev": "./scripts/dev.sh",
+    "fixtures": "./scripts/fixtures.sh",
+    "backup": "./scripts/backup.sh"
   },
   "engines": {
     "node": ">=20.11"

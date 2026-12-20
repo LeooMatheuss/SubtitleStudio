@@ -16,6 +16,7 @@ export class OllamaTranslationProvider implements TranslationProvider {
   constructor(
     private readonly baseUrl: string,
     private readonly model: string,
+    private readonly timeoutMs = 180_000,
   ) {}
 
   async translateCues(cues: Cue[], sourceLanguage: string, targetLanguage: string, ctx: TranslationContext): Promise<void> {
@@ -66,12 +67,21 @@ ${numbered}`;
   }
 
   private async generate(prompt: string, signal?: AbortSignal): Promise<string> {
-    const res = await fetch(`${this.baseUrl}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: this.model, prompt, stream: false, options: { temperature: 0.2, num_predict: 1024 } }),
-      signal,
-    });
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: this.model, prompt, stream: false, options: { temperature: 0.2, num_predict: 1024 } }),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+    } catch (err) {
+      // Cancelamento do usuário continua sendo AbortError; o resto vira mensagem legível.
+      if (signal?.aborted) throw err;
+      if (timeout.aborted) throw new Error(`Ollama não respondeu em ${Math.round(this.timeoutMs / 1000)} s`);
+      throw new Error(`Não foi possível conectar ao Ollama em ${this.baseUrl}. Ele está em execução?`);
+    }
     if (!res.ok) throw new Error(`Ollama respondeu ${res.status}: ${await res.text().catch(() => '')}`);
     const data = (await res.json()) as OllamaGenerateResponse;
     return data.response ?? '';

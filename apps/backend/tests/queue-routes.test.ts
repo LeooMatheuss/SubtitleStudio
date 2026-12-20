@@ -40,7 +40,7 @@ describe('rotas da fila', () => {
   it('lista a fila vazia', async () => {
     const res = await call('GET', '/api/queue');
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ paused: false, running: 0, jobs: [] });
+    expect(res.json()).toEqual({ paused: false, running: 0, lowMemory: false, jobs: [] });
   });
 
   it('pausa e retoma a fila', async () => {

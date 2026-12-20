@@ -5,7 +5,6 @@ import {
   type ProjectRepository, type ProjectCreate, type Segment, type SegmentRepository, type SettingsRepository,
 } from './types.js';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 const now = () => new Date().toISOString();
 

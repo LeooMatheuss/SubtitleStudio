@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../server.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
@@ -7,11 +8,23 @@ interface DownloadState { id: string; kind: string; status: 'running' | 'done' |
 
 const downloads = new Map<string, DownloadState>();
 
+const downloadSchema = z.object({
+  kind: z.enum(['whisper', 'translation']),
+  id: z.string().regex(/^[\w.\-]{1,60}$/),
+});
+
+/** Cada consulta ao diagnóstico inicia o worker Python e o FFmpeg: reaproveita por este tempo (PERF-001). */
+export const SYSTEM_INFO_TTL_MS = 60_000;
+
+interface ProbeCache { at: number; workerInfo: Record<string, unknown> | null; workerError: string | null; ffmpeg: string | null }
+
 export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
   const { config, log } = ctx;
   const worker = () => ctx.queue.getWorker();
+  let cache: ProbeCache | null = null;
+  let pending: Promise<ProbeCache> | null = null;
 
-  app.get('/api/system/info', async () => {
+  const probe = async (): Promise<ProbeCache> => {
     let workerInfo: Record<string, unknown> | null = null;
     let workerError: string | null = null;
     try {
@@ -19,6 +32,17 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
     } catch (err) {
       workerError = err instanceof Error ? err.message : String(err);
     }
+    return { at: Date.now(), workerInfo, workerError, ffmpeg: await ffmpegVersion(config.ffmpegBin, log) };
+  };
+
+  app.get('/api/system/info', async (req) => {
+    const refresh = (req.query as { refresh?: string } | undefined)?.refresh === '1';
+    if (refresh || !cache || Date.now() - cache.at > SYSTEM_INFO_TTL_MS) {
+      // Requisições simultâneas compartilham a mesma execução do worker.
+      pending ??= probe().finally(() => { pending = null; });
+      cache = await pending;
+    }
+    const { workerInfo, workerError, ffmpeg } = cache;
     let disk: { free: number; total: number } | null = null;
     try {
       const st = fs.statfsSync(config.paths.storage);
@@ -26,8 +50,8 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
     } catch { /* opcional */ }
     return {
       version: config.version,
-      ffmpeg: await ffmpegVersion(config.ffmpegBin, log),
-      paths: { storage: config.paths.storage, exports: config.paths.exports, output: config.paths.output },
+      ffmpeg,
+      paths: { storage: config.paths.storage, output: config.paths.output },
       ollamaUrl: config.ollamaUrl,
       worker: workerInfo,
       workerError,
@@ -45,9 +69,7 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.post('/api/models/download', async (req) => {
-    const body = req.body as { kind?: string; id?: string };
-    if (body.kind !== 'whisper' && body.kind !== 'translation') return { error: 'kind inválido' };
-    if (!body.id || !/^[\w.\-]{1,60}$/.test(body.id)) return { error: 'id inválido' };
+    const body = downloadSchema.parse(req.body ?? {});
     const key = `${body.kind}:${body.id}`;
     const existing = downloads.get(key);
     if (existing?.status === 'running') return { download: existing };

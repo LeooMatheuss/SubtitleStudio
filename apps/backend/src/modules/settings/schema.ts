@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { DEFAULT_RULES, type SubtitleRules } from '../subtitles/types.js';
+import { languageCodeSchema, sourceLanguageSchema } from '../../utils/languages.js';
 
 export const settingsSchema = z.object({
   transcription: z.object({
     model: z.enum(['tiny', 'base', 'small', 'medium', 'large-v3']).default('small'),
-    language: z.string().default('auto'),
+    language: sourceLanguageSchema.default('auto'),
     device: z.enum(['auto', 'cpu', 'cuda']).default('auto'),
     computeType: z.enum(['auto', 'int8', 'int8_float16', 'float16']).default('auto'),
     threads: z.number().int().min(0).max(64).default(0), // 0 = automático
@@ -13,9 +14,9 @@ export const settingsSchema = z.object({
     conditionOnPreviousText: z.boolean().default(true),
   }).prefault({}),
   translation: z.object({
-    targetLanguage: z.string().default('pt-BR'),
+    targetLanguage: languageCodeSchema.default('pt-BR'),
     provider: z.enum(['nllb', 'ollama']).default('nllb'),
-    ollamaModel: z.string().default('qwen2.5:3b'),
+    ollamaModel: z.string().regex(/^[\w.:\/-]{1,100}$/).default('qwen2.5:3b'),
   }).prefault({}),
   subtitles: z.object({
     maxLines: z.number().int().min(1).max(4).default(DEFAULT_RULES.maxLines),
@@ -27,7 +28,7 @@ export const settingsSchema = z.object({
   }).prefault({}),
   performance: z.object({
     concurrency: z.number().int().min(1).max(4).default(1),
-    pauseOnLowMemoryMb: z.number().int().min(256).default(1024),
+    pauseOnLowMemoryMb: z.number().int().min(256).max(65536).default(1024),
   }).prefault({}),
   general: z.object({
     autoCleanupAudio: z.boolean().default(true),

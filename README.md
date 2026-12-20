@@ -32,10 +32,12 @@ nenhum arquivo para a nuvem.
 - [Configuração](#configuração)
 - [API REST](#api-rest)
 - [Testes](#testes)
+- [Backup](#backup)
 - [Segurança e privacidade](#segurança-e-privacidade)
 - [Estrutura do projeto](#estrutura-do-projeto)
 - [Roadmap](#roadmap)
 - [Licenças dos modelos](#licenças-dos-modelos)
+- [Documentação técnica](#documentação-técnica)
 
 ---
 
@@ -133,6 +135,7 @@ As decisões de arquitetura estão documentadas em [`docs/adr/`](docs/adr):
 | [0002](docs/adr/0002-sincronizacao-e-traducao-contextual.md) | Segmentação por palavras e tradução por frases |
 | [0003](docs/adr/0003-modelos-e-licenca.md) | Modelos padrão e licenciamento |
 | [0004](docs/adr/0004-persistencia-e-fila.md) | Persistência, fila e retomada |
+| [0005](docs/adr/0005-saida-de-video.md) | Vídeo legendado (burn-in) em "Meus Projetos" |
 
 ## Requisitos
 
@@ -140,7 +143,7 @@ As decisões de arquitetura estão documentadas em [`docs/adr/`](docs/adr):
 |---|---|
 | Sistema | Ubuntu 22.04+ (outras distribuições Linux devem funcionar) |
 | Node.js | 20.11 ou superior |
-| Python | 3.10 ou superior, com `venv` |
+| Python | 3.10 ou superior, com `venv` (testado em 3.14; versões anteriores não verificadas) |
 | FFmpeg | 5 ou superior, com libass |
 | Disco | ~1,2 GB para os modelos padrão |
 | GPU | Opcional (CUDA) |
@@ -216,7 +219,7 @@ As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.examp
 | `HOST` | `127.0.0.1` | Interface de rede do servidor |
 | `PORT` | `3000` | Porta HTTP |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Hosts aceitos (proteção contra DNS rebinding) |
-| `STORAGE_DIR` | `./storage` | Projetos, temporários, exportações e banco |
+| `STORAGE_DIR` | `./storage` | Projetos, temporários, modelos e banco |
 | `MODELS_DIR` | `STORAGE_DIR/models` | Diretório dos modelos de IA |
 | `OUTPUT_DIR` | `./Meus Projetos` | Pasta dos vídeos legendados |
 | `MAX_UPLOAD_MB` | `10240` | Tamanho máximo por arquivo |
@@ -224,13 +227,18 @@ As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.examp
 | `PYTHON_BIN` | `./workers/transcription/.venv/bin/python` | Interpretador do worker |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Binários de mídia |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Endpoint do Ollama (opcional) |
+| `OLLAMA_TIMEOUT_MS` | `180000` | Tempo máximo de cada chamada ao Ollama |
 
 As preferências de transcrição, tradução, legendas e desempenho são ajustadas
 na tela **Configurações** e persistidas no banco.
 
 ## API REST
 
-Todas as rotas ficam sob `/api` e aceitam somente conexões locais.
+Todas as rotas ficam sob `/api` e aceitam somente conexões locais: o cabeçalho
+`Host` precisa estar em `ALLOWED_HOSTS` e, em ações (`POST`, `PATCH`, `PUT`,
+`DELETE`), um cabeçalho `Origin` precisa apontar para um desses hosts. Erros
+seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
+(conflito de estado, ex.: `already_queued`) ou 500 (`internal_error`).
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -249,29 +257,59 @@ Todas as rotas ficam sob `/api` e aceitam somente conexões locais.
 | `PATCH` | `/segments/:id` | Edita texto, tempos ou status de revisão |
 | `POST` | `/projects/:id/segments/batch` | Dividir, unir, duplicar, excluir, inserir, deslocar e substituir |
 | `PUT` | `/projects/:id/style` | Atualiza o estilo da legenda |
-| `GET` | `/queue` · `POST` `/queue/pause` · `/queue/resume` | Controle da fila |
+| `GET` | `/queue` · `POST` `/queue/pause` · `/queue/resume` | Controle da fila (`lowMemory` indica jobs retidos por pouca memória) |
 | `GET` / `PATCH` | `/settings` | Configurações da aplicação |
 | `GET` | `/models` · `POST` `/models/download` | Modelos de IA |
-| `GET` | `/system/info` | Diagnóstico de hardware e dependências |
+| `GET` | `/system/info` | Diagnóstico de hardware e dependências (cache de 60 s; `?refresh=1` força) |
 
 ## Testes
 
 ```bash
-npm test                    # testes unitários do backend (Vitest)
+npm test                    # backend (Vitest): domínio, rotas HTTP, fila — sem FFmpeg nem modelos
 npm run test:integration    # E2E real: upload → transcrição → tradução → SRT → edição
 npm run typecheck           # verificação de tipos (backend e frontend)
 workers/transcription/.venv/bin/python -m pytest workers/transcription/tests
 ```
 
-O teste de integração executa o pipeline real (FFmpeg, Faster-Whisper e NLLB)
-sobre um clipe curto em inglês e valida a detecção de idioma, a tradução, a
-ausência de sobreposição nos timestamps, o streaming por Range, as operações de
-edição e a persistência do estilo. Requer os modelos `small` e
-`nllb-200-distilled-600M` instalados.
+### Teste de integração
+
+Executa o pipeline real (FFmpeg, Faster-Whisper e NLLB) sobre um clipe curto em
+inglês e valida a detecção de idioma, a tradução, a ausência de sobreposição nos
+timestamps, o streaming por Range, as operações de edição e o vídeo salvo. Requer
+os modelos `small` e `nllb-200-distilled-600M` instalados e a mídia de teste, que
+não é versionada:
+
+```bash
+npm run fixtures                           # baixa jfk.flac (openai/whisper), confere o SHA-256 e gera jfk.mp4
+REQUIRE_E2E=1 npm run test:integration     # sem a fixture, falha em vez de ser pulado
+```
+
+O teste usa diretórios temporários (inclusive para `OUTPUT_DIR`) e não altera
+`storage/` nem `Meus Projetos/`.
+
+### Integração contínua
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda em PRs e na `main`:
+`npm ci`, typecheck, `npm test`, build, `npm audit --audit-level=high`, pytest e
+`pip-audit`. O E2E real continua local (exige modelos e FFmpeg com libass).
+
+## Backup
+
+```bash
+npm run backup              # ./backups/subtitle-studio-AAAAMMDD-HHMMSS
+```
+
+Copia o banco (API de backup do SQLite, segura com o servidor rodando) e
+`storage/projects/`. Modelos de IA, temporários e `Meus Projetos/` não entram.
+Para restaurar, pare o servidor e copie `subtitle-studio.db` e `projects/` do
+backup para `STORAGE_DIR`.
 
 ## Segurança e privacidade
 
-- Servidor vinculado a `127.0.0.1`, com validação do cabeçalho `Host`
+- Servidor vinculado a `127.0.0.1`, com validação dos cabeçalhos `Host` e `Origin`
+  (bloqueia DNS rebinding e ações disparadas por outros sites abertos no navegador)
+- Idiomas validados por lista branca antes de virar nome de arquivo
+- Modelos de IA baixados de commits fixos do Hugging Face
 - Validação de extensão **e** do conteúdo real dos arquivos
 - Proteção contra path traversal; nomes internos gerados por UUID
 - FFmpeg e worker executados via `spawn` com argumentos fixos, sem shell
@@ -300,8 +338,8 @@ subtitle-studio/
 │           │               modelos e configurações
 │           └── services/   cliente da API
 ├── workers/transcription/  worker Python (Faster-Whisper + NLLB)
-├── storage/                projetos, temporários, exportações, modelos, banco
-├── scripts/                install, start, dev e doctor
+├── storage/                projetos, temporários, modelos, banco
+├── scripts/                install, start, dev, doctor, fixtures e backup
 ├── docs/adr/               decisões de arquitetura
 └── tests/fixtures/         mídia de teste
 ```
@@ -328,5 +366,11 @@ por um modelo de licença permissiva (por exemplo, M2M100 ou MADLAD-400) ou por 
 provedor externo, usando a interface `TranslationProvider`. Detalhes em
 [ADR 0003](docs/adr/0003-modelos-e-licenca.md).
 
-pkill -f "apps/backend/dist/index.js"   # parar
-./scripts/start.sh                      # iniciar
+## Documentação técnica
+
+| Documento | Responde |
+|---|---|
+| [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) | O que é e como funciona hoje (arquitetura, fluxos, dados) |
+| [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md) | Como desenvolver e manter (regras obrigatórias) |
+| [TECHNICAL_ROADMAP.md](TECHNICAL_ROADMAP.md) | O que precisa evoluir, prioridades e itens concluídos |
+| [docs/adr/](docs/adr) | Decisões de arquitetura |

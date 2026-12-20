@@ -68,6 +68,8 @@ async function handleFile(
     const stored = `source${ext}`;
     await fsp.rename(tmpPath, safeJoin(projectDir, stored));
 
+    // Idiomas padrão vêm das Configurações (ENG-004); o processamento pode sobrescrevê-los.
+    const prefs = ctx.settings.get();
     const project = ctx.db.projects.create({
       id,
       name: stripExtension(display),
@@ -82,10 +84,10 @@ async function handleFile(
       hasVideo: probe.hasVideo,
       hasAudio: probe.hasAudio,
       container: probe.container,
-      sourceLanguage: 'auto',
+      sourceLanguage: prefs.transcription.language,
       detectedLanguage: null,
       languageProbability: null,
-      targetLanguage: 'pt-BR',
+      targetLanguage: prefs.translation.targetLanguage,
       transcriptionModel: null,
       translationProvider: null,
       status: 'imported',

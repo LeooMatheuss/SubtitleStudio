@@ -1,16 +1,18 @@
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../server.js';
-import { AppError, badRequest, notFound } from '../../utils/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../../utils/errors.js';
 import { assertValidId, safeJoin } from '../../utils/paths.js';
+import { launchDetached } from '../../services/process.js';
 import { PROJECT_STATUSES } from '../../database/types.js';
 import { fixTiming } from '../subtitles/layout.js';
 import { toSrt } from '../subtitles/srt.js';
 import { toVtt } from '../subtitles/vtt.js';
+import { writeProjectSubtitles } from '../export/subtitle-files.js';
+import { languageCodeSchema, sourceLanguageSchema } from '../../utils/languages.js';
 import { subtitleRules } from '../settings/schema.js';
 import {
   opDelete, opDuplicate, opInsert, opMerge, opReplaceAll, opShift, opSplit, type EditableCue,
@@ -18,10 +20,20 @@ import {
 import { DEFAULT_SUBTITLE_STYLE, type Segment, type SubtitleStyle } from '../../database/types.js';
 
 const processSchema = z.object({
-  sourceLanguage: z.string().max(10).optional(),
+  sourceLanguage: sourceLanguageSchema.optional(),
   model: z.enum(['tiny', 'base', 'small', 'medium', 'large-v3']).optional(),
   provider: z.enum(['nllb', 'ollama']).optional(),
-  targetLanguage: z.string().max(10).optional(),
+  targetLanguage: languageCodeSchema.optional(),
+});
+
+const listQuerySchema = z.object({
+  search: z.string().max(200).optional(),
+  status: z.string().max(300).optional(),
+  language: z.string().max(10).optional(),
+  limit: z.coerce.number().int().min(1).max(200).catch(50),
+  offset: z.coerce.number().int().min(0).catch(0),
+  // Valor desconhecido cai na ordenação padrão em vez de gerar SQL inválido (ENG-005).
+  sort: z.enum(['created_desc', 'created_asc', 'name', 'duration']).catch('created_desc'),
 });
 
 const segmentPatchSchema = z.object({
@@ -37,15 +49,15 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
   const queue = () => ctx.queue;
 
   app.get('/api/projects', async (req) => {
-    const q = req.query as Record<string, string>;
-    const statuses = q.status ? q.status.split(',').filter((s) => (PROJECT_STATUSES as readonly string[]).includes(s)) : undefined;
+    const q = listQuerySchema.parse(req.query ?? {});
+    const statuses = q.status ? q.status.split(',').filter((st) => (PROJECT_STATUSES as readonly string[]).includes(st)) : undefined;
     return db.projects.list({
       search: q.search || undefined,
       status: statuses as never,
       language: q.language || undefined,
-      limit: Math.min(Number(q.limit) || 50, 200),
-      offset: Number(q.offset) || 0,
-      sort: (q.sort as never) || 'created_desc',
+      limit: q.limit,
+      offset: q.offset,
+      sort: q.sort,
     });
   });
 
@@ -111,7 +123,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!project) throw notFound('Projeto');
     const body = processSchema.parse(req.body ?? {});
     const job = queue().enqueue(id, body);
-    if (!job) throw badRequest('Este projeto já está na fila ou em processamento', 'already_queued');
+    if (!job) throw conflict('Este projeto já está na fila ou em processamento', 'already_queued');
     return { job };
   });
 
@@ -119,13 +131,18 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     const id = assertValidId((req.params as { id: string }).id);
     const project = db.projects.get(id);
     if (!project) throw notFound('Projeto');
-    if (!queue().cancelProject(id)) throw badRequest('Nenhum processamento ativo para este projeto');
+    if (!queue().cancelProject(id)) throw conflict('Nenhum processamento ativo para este projeto', 'not_running');
     return { ok: true };
   });
 
   app.patch('/api/segments/:id', async (req) => {
     const id = assertValidId((req.params as { id: string }).id);
     const patch = segmentPatchSchema.parse(req.body ?? {});
+    const current = db.segments.get(id);
+    if (!current) throw notFound('Segmento');
+    const startMs = patch.startMs ?? current.startMs;
+    const endMs = patch.endMs ?? current.endMs;
+    if (endMs <= startMs) throw badRequest('O fim da legenda deve ser depois do início', 'invalid_timing');
     const seg = db.segments.update(id, patch);
     db.projects.update(seg.projectId, { unsavedChanges: true });
     regenerateSubtitleFiles(db, config, settings, seg.projectId);
@@ -248,7 +265,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!project) throw notFound('Projeto');
     if (!db.segments.listByProject(id).length) throw badRequest('Processe o vídeo antes de salvar', 'no_segments');
     const job = queue().enqueueExport(id);
-    if (!job) throw badRequest('Este projeto já está em processamento ou sendo salvo', 'already_queued');
+    if (!job) throw conflict('Este projeto já está em processamento ou sendo salvo', 'already_queued');
     return { job };
   });
 
@@ -259,11 +276,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!project) throw notFound('Projeto');
     const dir = project.outputFolder ? safeJoin(config.paths.output, project.outputFolder) : config.paths.output;
     fs.mkdirSync(dir, { recursive: true });
-    try {
-      const child = spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' });
-      child.on('error', () => {});
-      child.unref();
-    } catch {
+    if (!(await launchDetached('xdg-open', [dir]))) {
       throw new AppError(501, 'open_folder_unavailable', `Abra manualmente: ${dir}`);
     }
     return { ok: true, path: dir };
@@ -300,11 +313,5 @@ function regenerateSubtitleFiles(db: AppContext['db'], config: AppContext['confi
   }));
   const timed = fixTiming(cues, rules, project.durationSec ? Math.round(project.durationSec * 1000) : null);
   const dir = safeJoin(config.paths.projects, projectId);
-  const hasT = timed.some((c) => c.translatedText);
-  if (hasT) {
-    fs.writeFileSync(path.join(dir, `${project.name}.${project.targetLanguage}.srt`), toSrt(timed, rules, 'translated'));
-    fs.writeFileSync(path.join(dir, `${project.name}.${project.targetLanguage}.vtt`), toVtt(timed, rules, 'translated'));
-  }
-  const srcLang = project.detectedLanguage ?? project.sourceLanguage;
-  fs.writeFileSync(path.join(dir, `${project.name}.${srcLang}.srt`), toSrt(timed, rules, 'original'));
+  writeProjectSubtitles(dir, project, timed, rules, project.detectedLanguage ?? project.sourceLanguage);
 }
