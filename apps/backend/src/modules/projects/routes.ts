@@ -143,7 +143,19 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: AppContext) {
     const startMs = patch.startMs ?? current.startMs;
     const endMs = patch.endMs ?? current.endMs;
     if (endMs <= startMs) throw badRequest('O fim da legenda deve ser depois do início', 'invalid_timing');
-    const seg = db.segments.update(id, patch);
+    // ENG-010: a exportação (fixTiming) corta sobreposições em silêncio; por isso a edição não pode
+    // criar uma sobreposição nova. As que já existem (ex.: após "Duplicar") podem ser ajustadas.
+    const timingChanged = startMs !== current.startMs || endMs !== current.endMs;
+    if (timingChanged) {
+      const overlaps = (s: { startMs: number; endMs: number }, a: number, b: number) => s.startMs < b && a < s.endMs;
+      const clash = db.segments.listByProject(current.projectId)
+        .find((s) => s.id !== id && overlaps(s, startMs, endMs) && !overlaps(s, current.startMs, current.endMs));
+      if (clash) {
+        throw badRequest(`Esse tempo sobrepõe a legenda nº ${clash.idx + 1}. Ajuste a vizinha antes.`, 'timing_overlap');
+      }
+    }
+    let seg = db.segments.update(id, patch);
+    if (timingChanged) seg = reorderByTime(db, seg.projectId, id) ?? seg;
     db.projects.update(seg.projectId, { unsavedChanges: true });
     regenerateSubtitleFiles(db, config, settings, seg.projectId);
     return { segment: seg };
@@ -298,6 +310,16 @@ function persistCues(db: AppContext['db'], projectId: string, cues: EditableCue[
     translatedText: c.translatedText, speaker: c.speaker, confidence: c.confidence,
     lowConfidence: c.lowConfidence, reviewStatus: c.reviewStatus,
   })));
+}
+
+/** Se um tempo editado tirou a lista de ordem, renumera os segmentos por tempo e devolve o editado. */
+function reorderByTime(db: AppContext['db'], projectId: string, segmentId: string) {
+  const cues = projectCues(db, projectId);
+  const sorted = [...cues].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs || a.idx - b.idx);
+  if (sorted.every((c, i) => c.id === cues[i]!.id)) return null;
+  sorted.forEach((c, i) => { c.idx = i; });
+  persistCues(db, projectId, sorted);
+  return db.segments.get(segmentId);
 }
 
 /** Regrava SRT/VTT no diretório do projeto após edições. */

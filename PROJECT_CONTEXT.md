@@ -260,7 +260,7 @@ erDiagram
 | Aspecto | Comportamento |
 |---|---|
 | Proteção | Servidor em `127.0.0.1`; hook `onRequest` recusa `Host` ausente ou fora de `ALLOWED_HOSTS` e, em `POST/PATCH/PUT/DELETE`, `Origin` cujo host não está nessa lista (inclusive `null`) → 403. Sem `Origin` (curl, scripts) é aceito |
-| Erros | `{ error: <código>, message: <texto PT-BR> }`; 400 validação (`validation_error`, `invalid_timing`…), 404 inexistente, 409 conflito (`already_queued`, `not_running`), 501 `open_folder_unavailable`, 500 sempre `internal_error` |
+| Erros | `{ error: <código>, message: <texto PT-BR> }`; 400 validação (`validation_error`, `invalid_timing`, `timing_overlap`…), 404 inexistente, 409 conflito (`already_queued`, `not_running`), 501 `open_folder_unavailable`, 500 sempre `internal_error` |
 | Validação | Zod em `body`/`query`; idiomas por lista branca; `GET /api/projects` com `sort`/`limit`/`offset` inválidos cai nos padrões |
 | Histórico | Antes das correções de 2026-12-20 havia 500 em segmento inexistente, `sort` inválido e download sem corpo; erro com HTTP 200; `SQLITE_ERROR` exposto; idioma livre usado em nome de arquivo; `Origin` externo aceito (ver roadmap §8) |
 
@@ -345,7 +345,6 @@ Recomendações de mudança **não** estão nesta tabela; ficam no roadmap até 
 
 - **Plataforma:** apenas Linux testado (`xdg-open`, scripts bash, caminhos POSIX). Windows/macOS **[não verificado]**.
 - **Segurança:** sem autenticação/autorização; qualquer processo local do usuário pode chamar a API. `npm audit` e `pip-audit` sem achados (2026-12-20).
-- **Editor:** mover uma legenda na linha do tempo pode sobrepô-la à seguinte; a API aceita (ENG-010).
 - **Licença:** NLLB-200 é CC-BY-NC 4.0 — proíbe uso comercial; o NLLB só tem `por_Latn` (não distingue PT-BR/PT-PT).
 - **Desempenho:** modelo carregado a cada job; concorrência máx. 4 (padrão 1); upload limitado a 10 GB/arquivo; respostas Range limitadas a 8 MB.
 - **Robustez:** estado de downloads de modelo é só em memória (perdido ao reiniciar; download não cancelável); jobs `export` não têm nova tentativa automática (o usuário refaz com **Salvar vídeo**).

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, Download, FolderOpen, Languages, Play, RotateCcw, Save, Trash2,
+  AlertTriangle, ArrowLeft, Check, Download, FolderOpen, Languages, Play, RotateCcw, Save, Trash2, X,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { usePoll, formatBytes, formatDuration } from '../hooks';
@@ -35,6 +35,8 @@ export function ProjectDetailPage() {
   const [replaced, setReplaced] = useState<number | null>(null);
   const [styleOverride, setStyleOverride] = useState<SubtitleStyle | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const { data, refresh } = usePoll(() => api.getProject(id!), 2500, !!id);
   const project = data?.project;
@@ -52,9 +54,25 @@ export function ProjectDetailPage() {
 
   const patchSegment = useCallback(async (segId: string, patch: Parameters<typeof api.patchSegment>[1]) => {
     markSaved();
-    await api.patchSegment(segId, patch);
+    try {
+      await api.patchSegment(segId, patch);
+      setEditError(null);
+    } catch (err) {
+      // Ex.: tempo recusado por sobrepor outra legenda (ENG-010). Antes o erro sumia sem aviso
+      // e o indicador ainda mostrava "Salvo".
+      clearTimeout(saveTimer.current);
+      setSaveState('idle');
+      setEditError(err instanceof Error ? err.message : String(err));
+    }
     void refresh();
   }, [markSaved, refresh]);
+
+  // O aviso de edição some sozinho depois de alguns segundos.
+  useEffect(() => {
+    if (!editError) return;
+    const t = setTimeout(() => setEditError(null), 6000);
+    return () => clearTimeout(t);
+  }, [editError]);
 
   const batch = useCallback(async (body: Record<string, unknown>) => {
     markSaved();
@@ -82,7 +100,6 @@ export function ProjectDetailPage() {
 
   const select = useCallback((segId: string | null) => setSelectedId(segId), []);
 
-  const [saveError, setSaveError] = useState<string | null>(null);
   const saveVideo = useCallback(async () => {
     setSaveError(null);
     try {
@@ -156,6 +173,14 @@ export function ProjectDetailPage() {
 
   return (
     <div className="space-y-4">
+      {/* aviso de edição recusada: fixo, visível em qualquer ponto da rolagem */}
+      {editError && (
+        <div role="alert" className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-2 rounded-lg border border-red-500/40 bg-surface-1 px-4 py-3 text-sm text-red-300 shadow-lg">
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          <span className="flex-1">{editError}</span>
+          <button onClick={() => setEditError(null)} className="text-zinc-500 hover:text-zinc-200" title="Fechar"><X size={14} /></button>
+        </div>
+      )}
       {/* cabeçalho */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">

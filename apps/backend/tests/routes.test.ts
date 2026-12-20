@@ -182,6 +182,33 @@ describe('rotas HTTP', () => {
       expect(fs.existsSync(path.join(dir, 'video.en.srt'))).toBe(true);
     });
 
+    it('PATCH de tempo não cria sobreposição nova (ENG-010)', async () => {
+      const p = t.createProject();
+      addSegments(t, p.id); // SEG1 0–2000, SEG2 2500–4000
+      const SEG2 = '00000000-0000-4000-8000-000000000002';
+      const invade = await t.call({ method: 'PATCH', url: `/api/segments/${SEG1}`, payload: { endMs: 3000 } });
+      expect(invade.statusCode).toBe(400);
+      expect(invade.json().error).toBe('timing_overlap');
+      expect(t.db.segments.get(SEG1)?.endMs).toBe(2000);
+      // Encostar no vizinho é permitido.
+      expect((await t.call({ method: 'PATCH', url: `/api/segments/${SEG1}`, payload: { endMs: 2500 } })).statusCode).toBe(200);
+      // Sobreposição que já existia (ex.: Duplicar) pode ser ajustada até sumir.
+      const dup = await t.call({ method: 'POST', url: `/api/projects/${p.id}/segments/batch`, payload: { action: 'duplicate', segmentId: SEG2 } });
+      const copy = (dup.json().segments as { id: string; idx: number }[]).find((s) => s.idx === 2)!;
+      expect((await t.call({ method: 'PATCH', url: `/api/segments/${SEG2}`, payload: { endMs: 3200 } })).statusCode).toBe(200);
+      expect((await t.call({ method: 'PATCH', url: `/api/segments/${copy.id}`, payload: { startMs: 3200 } })).statusCode).toBe(200);
+    });
+
+    it('PATCH que pula o vizinho reordena as legendas por tempo (ENG-010)', async () => {
+      const p = t.createProject();
+      addSegments(t, p.id);
+      const res = await t.call({ method: 'PATCH', url: `/api/segments/${SEG1}`, payload: { startMs: 5000, endMs: 6000 } });
+      expect(res.statusCode).toBe(200);
+      const list = t.db.segments.listByProject(p.id);
+      expect(list.map((s) => [s.idx, s.startMs])).toEqual([[0, 2500], [1, 5000]]);
+      expect(res.json().segment.idx).toBe(1);
+    });
+
     it('idioma inválido persistido vira "und" no nome do arquivo (SEC-001)', async () => {
       const p = t.createProject({ targetLanguage: '../../evil', detectedLanguage: '../x' });
       addSegments(t, p.id);

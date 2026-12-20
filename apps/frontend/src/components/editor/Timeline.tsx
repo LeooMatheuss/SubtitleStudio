@@ -16,7 +16,7 @@ const MIN_MS = 150;
 
 type Drag =
   | { kind: 'seek'; startX: number }
-  | { kind: 'left' | 'right' | 'move'; id: string; startX: number; origStart: number; origEnd: number };
+  | { kind: 'left' | 'right' | 'move'; id: string; startX: number; origStart: number; origEnd: number; min: number; max: number };
 
 /** Trilha de segmentos com zoom; clique = seleção+seek, bordas = redimensionar, corpo = mover. */
 export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect, onSeek, onResize, onMove }: Props) {
@@ -31,6 +31,18 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
   const pxToMs = useCallback((px: number) => (px / pxPerSec) * 1000, [pxPerSec]);
   const trackMs = Math.max(durationMs, (segments.at(-1)?.endMs ?? 0) + 2000, 10_000);
   const width = msToPx(trackMs);
+
+  // Limites do arraste (ENG-010): não invadir os vizinhos. Quem já sobrepõe (ex.: após "Duplicar") não limita.
+  const bounds = (seg: Segment) => {
+    let min = 0;
+    let max = Number.POSITIVE_INFINITY;
+    for (const o of segments) {
+      if (o.id === seg.id || (o.startMs < seg.endMs && seg.startMs < o.endMs)) continue;
+      if (o.endMs <= seg.startMs) min = Math.max(min, o.endMs);
+      else max = Math.min(max, o.startMs);
+    }
+    return { min, max };
+  };
 
   const msFromEvent = (clientX: number) => {
     const rect = trackRef.current!.getBoundingClientRect();
@@ -54,14 +66,14 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
     const delta = pxToMs(e.clientX - d.startX);
     let next: { id: string; startMs: number; endMs: number };
     if (d.kind === 'left') {
-      const start = Math.max(0, Math.min(d.origStart + delta, d.origEnd - MIN_MS));
+      const start = Math.max(d.min, Math.min(d.origStart + delta, d.origEnd - MIN_MS));
       next = { id: d.id, startMs: start, endMs: d.origEnd };
     } else if (d.kind === 'right') {
-      const end = Math.max(d.origStart + MIN_MS, d.origEnd + delta);
+      const end = Math.min(d.max, Math.max(d.origStart + MIN_MS, d.origEnd + delta));
       next = { id: d.id, startMs: d.origStart, endMs: end };
     } else {
       const len = d.origEnd - d.origStart;
-      const start = Math.max(0, d.origStart + delta);
+      const start = Math.max(d.min, Math.min(d.origStart + delta, d.max - len));
       next = { id: d.id, startMs: start, endMs: start + len };
     }
     live.current = next;
@@ -136,18 +148,18 @@ export function Timeline({ segments, durationMs, currentMs, selectedId, onSelect
                 }`}
                 style={{ left: msToPx(start), width: Math.max(4, msToPx(end - start)) }}
                 title={`${s.translatedText || s.sourceText}`}
-                onPointerDown={(e) => onPointerDown(e, { kind: 'move', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs })}
+                onPointerDown={(e) => onPointerDown(e, { kind: 'move', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs, ...bounds(s) })}
                 onClick={(e) => { e.stopPropagation(); onSelect(s.id); }}
               >
                 <span className="block truncate px-1">{s.translatedText || s.sourceText || '·'}</span>
                 {/* alças de redimensionamento */}
                 <div
                   className="absolute -left-1 top-0 h-full w-2 cursor-ew-resize rounded-l bg-accent/0 group-hover:bg-accent/40"
-                  onPointerDown={(e) => onPointerDown(e, { kind: 'left', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs })}
+                  onPointerDown={(e) => onPointerDown(e, { kind: 'left', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs, ...bounds(s) })}
                 />
                 <div
                   className="absolute -right-1 top-0 h-full w-2 cursor-ew-resize rounded-r bg-accent/0 group-hover:bg-accent/40"
-                  onPointerDown={(e) => onPointerDown(e, { kind: 'right', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs })}
+                  onPointerDown={(e) => onPointerDown(e, { kind: 'right', id: s.id, startX: e.clientX, origStart: s.startMs, origEnd: s.endMs, ...bounds(s) })}
                 />
               </div>
             );
