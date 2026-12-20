@@ -13,7 +13,7 @@
 - **Concluídos com evidência (§8):** ENG-001, ENG-003, ENG-004, ENG-005, ENG-006, ENG-007, ENG-008, SEC-001, SEC-002, SEC-003, SEC-004, TEST-001, TEST-002, DEVOPS-002, PERF-001, DB-002, DOC-001; e, na branch `chore/lint-e-dependencias`, SEC-005 e DEVOPS-003.
 - **Em andamento:** DEVOPS-001 (CI verde no PR LeooMatheuss/SubtitleStudio#2; falta proteger a `main`).
 - **Decidido sem implementação:** DB-001 (§9).
-- **Concluídos na `develop`:** ENG-009 (inclui a correção de um defeito real: Esc no texto da legenda salvava em vez de cancelar) e ENG-010.
+- **Concluídos na `develop`:** ENG-009 (inclui a correção de um defeito real: Esc no texto da legenda salvava em vez de cancelar) e ENG-010; depois TEST-003 (testes do frontend).
 - **Abertos:** DEVOPS-004, P4 (PERF-002, LIC-001, FEAT-001..005).
 
 **Validação (`fix/ajustes-roadmap`):** `npm run typecheck` ✔ · `npm test` 77/77 ✔ · pytest 9/9 ✔ · `REQUIRE_E2E=1 npm run test:integration` 3/3 ✔ (pipeline real) · `npm run build` ✔ · `pip-audit` sem achados · verificação manual da UI em servidor isolado · CI no GitHub ✔ (2 jobs, PR #2).
@@ -65,9 +65,10 @@ A revalidação anterior afirmou ter **reproduzido** com `app.inject` a aceitaç
 
 ### DEVOPS-001 — Integração contínua
 - **Categoria:** DEVOPS · **Prioridade:** P2 · **Complexidade:** M
-- **Descrição:** criado `.github/workflows/ci.yml` (PRs e `main`): `npm ci`, typecheck, `npm test`, build, `npm audit --audit-level=high`, pytest, `pip-audit`. Actions referenciadas por tag de versão (`@v4`/`@v5`), não por SHA.
+- **Descrição:** `.github/workflows/ci.yml` (PRs e push em `main`/`develop`): `npm ci`, typecheck, lint, `npm test`, build, `npm audit --audit-level=high`, Ruff, pytest, `pip-audit`. Actions fixadas por SHA (checkout v4.4.0, setup-node v4.4.0, setup-python v5.6.0).
 - **Feito:** primeira execução no GitHub verde nos 2 jobs (PR LeooMatheuss/SubtitleStudio#2, 2026-12-20). Lint (Oxlint e Ruff) acrescentado ao workflow em `chore/lint-e-dependencias`.
-- **Falta:** (1) ativar a proteção da `main` com os 2 checks obrigatórios (configuração no GitHub, feita pelo responsável); (2) opcional: fixar as actions por SHA. Um vermelho proposital deixa de ser exigido: os testes de regressão de ENG-003 já demonstraram falha local sem a correção.
+- **Também feito:** CI verde na `main` após o fast-forward de `develop` (commit `1e77685`, run 50664329371); actions fixadas por SHA.
+- **Falta:** ativar a proteção da `main` com os 2 checks obrigatórios (configuração no GitHub, feita pelo responsável). Um vermelho proposital deixa de ser exigido: os testes de regressão de ENG-003 já demonstraram falha local sem a correção.
 - **Critérios de aceite:** workflow verde em PR ✔; proteção da `main` ativa.
 - **Status:** Em andamento — aprovada em 2026-12-20 pelo responsável do projeto.
 
@@ -129,7 +130,7 @@ flowchart LR
 | Item | Problema | Origem | Impacto | Risco de manutenção | Custo de postergar | Estratégia |
 |---|---|---|---|---|---|---|
 | — | Tipos duplicados à mão entre `database/types.ts` e `frontend/src/types.ts` | Workspaces sem pacote compartilhado | Divergência silenciosa de contrato | Médio | Médio | Registrar item se aparecer divergência; pacote compartilhado só com aprovação |
-| — | Frontend sem testes automatizados | MVP | Regressões de UI só aparecem em verificação manual | Médio | Médio | Avaliar quando houver mudança relevante de UI (exige dependência nova) |
+| — | Páginas do frontend sem teste automatizado (componentes do editor já cobertos, TEST-003) | MVP | Regressões em fluxos de página (importação, fila, configurações) só aparecem em verificação manual | Baixo | Baixo | Acrescentar testes de página quando houver mudança relevante (mock de `api`) |
 | PERF-002 | Worker efêmero por tarefa | ADR 0001 (decisão consciente) | Latência por job | Baixo | Cresce com lotes | Medir antes de mudar |
 
 ## 8. Melhorias concluídas
@@ -158,6 +159,7 @@ Todos aprovados em 2026-12-20 pelo responsável do projeto e concluídos na mesm
 | DEVOPS-003 | Sem lint | Oxlint (`.oxlintrc.json`; ESLint descartado porque o typescript-eslint não suporta TS 7) e Ruff (`ruff.toml`, regras explícitas); `npm run lint` / `lint:worker`; etapas no CI. Erros corrigidos: imports e variáveis mortas, escapes inúteis, expressões soltas, `zip(strict=True)` no NLLB, `cause` nos erros do Ollama. 2 regras React rebaixadas (ENG-009) | `npm run lint` 0 erros; Ruff ✔; typecheck, 79 testes, pytest, build e E2E após as correções |
 | ENG-009 | 25 avisos de lint (hooks React) | `TextCell`/`TimeInput` com rascunho derivado (sem `setState` em efeito) e **Esc que de fato cancela** (antes salvava: `blur()` disparava o `onBlur` com o texto editado); prévia do arraste da `Timeline` em estado; `usePoll` atualiza a ref em `useLayoutEffect`; `media` estável no player; lista vazia estável no editor; padrões da importação derivados das configurações; `addEventListener` no upload e na leitura de metadados. Regras `react/*` de volta a erro; 3 regras de estilo desligadas com motivo (padrões §4.8) | Defeito do Esc **reproduzido** no build anterior (PATCH com o texto editado) e **corrigido** no novo (sem PATCH). Verificado manualmente: salvar ao sair do campo, tempo com Enter e com Esc, arraste na linha do tempo (PATCH com duração mantida), importação (21 idiomas, padrões, escolha mantida, metadados), console sem erros. `npm run lint`: 0 erros e 0 avisos |
 | ENG-010 | Sobreposição ao mover legenda | O editor mostrava um tempo e a exportação (`fixTiming`) cortava outro em silêncio; tempo digitado podia tirar a lista de ordem. Agora: `PATCH /api/segments/:id` recusa sobreposição **nova** (400 `timing_overlap`; as que já existem, como após "Duplicar", continuam ajustáveis) e renumera por tempo se a ordem mudar; o arraste da linha do tempo para nos vizinhos; o editor mostra o erro em aviso fixo e não exibe mais "Salvo" quando a gravação falha (outro defeito encontrado) | 2 testes de rota (falhavam antes da correção); verificação manual: arraste parou em 7160–8060 junto da vizinha (8060), fim 7,5 s recusado com aviso e valor mantido, fim 7,1 s salvo com "Salvo", aviso some em 6 s, console sem erros |
+| TEST-003 | Frontend sem testes automatizados (o defeito do Esc passou despercebido) | Vitest 5 + jsdom 31 + Testing Library (React 16, user-event 14), todas MIT, só em `devDependencies`; `apps/frontend/vitest.config.ts` reaproveita o Vite; 12 testes de `SegmentList` (salvar ao sair, Esc, tempo com Enter/Esc/inválido) e `Timeline` (limites do arraste, sobreposição pré-existente); `npm test` e o lint cobrem o frontend | Rodados contra as versões antigas dos componentes: **reprovam os 4 casos dos defeitos** (Esc do ENG-009 e 3 limites do ENG-010) e passam com o código atual; `npm audit` 0 |
 | DOC-001 | README inconsistente | ADR 0005 na tabela; linhas soltas removidas; Python 3.10+ com ressalva "testado em 3.14"; seções de testes, CI, backup e documentação técnica; `AGENTS.md` aponta para os três documentos; `.env.example` com `OLLAMA_TIMEOUT_MS` | Revisão |
 
 ## 9. Itens descartados
@@ -175,7 +177,7 @@ Indicadores medidos por comando reprodutível — sem metas numéricas artificia
 |---|---|---|---|---|
 | Vulnerabilidades | Itens SEC abertos; achados de auditoria | Este documento; `npm audit`, `pip-audit` | 4 SEC abertos; auditoria não executada | 0 SEC abertos; npm: 0; pip: 0 |
 | Dívida técnica | Itens abertos em §7; achados de lint | Este documento; `npm run lint` | 10; lint inexistente | 3; 0 erros, 0 avisos |
-| Testes | Testes passando; suítes que rodam em clone limpo sem recursos locais | `npm test`, pytest, integração | 40 Vitest + 7 pytest; 0 testes de rota isolados | 81 Vitest (todas as rotas + estáticos) + 9 pytest; E2E 3/3 com fixture reproduzível; 0 testes de frontend |
+| Testes | Testes passando; suítes que rodam em clone limpo sem recursos locais | `npm test`, pytest, integração | 40 Vitest + 7 pytest; 0 testes de rota isolados | 81 Vitest (todas as rotas + estáticos) + 9 pytest; E2E 3/3 com fixture reproduzível; 12 testes de componentes do frontend |
 | Confiabilidade | Rotas com 5xx para entrada inválida/inexistente | `routes.test.ts` | 4 (ENG-001 + 3 em ENG-005) | 0 conhecidas |
 | Performance | Tempo do pipeline completo no fixture `jfk.mp4` (modelo `small`, CPU) | `REQUIRE_E2E=1 npm run test:integration` | Não medido | ~15,6 s para a suíte E2E (máquina do desenvolvedor) |
 | Manutenibilidade | Violações das regras de camada | `grep child_process`, revisão | 1 | 0 |

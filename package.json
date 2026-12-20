@@ -13,12 +13,12 @@
     "build": "npm run build -w apps/frontend && npm run build -w apps/backend",
     "start": "npm run start -w apps/backend",
     "typecheck": "npm run typecheck -w apps/backend && npm run typecheck -w apps/frontend",
-    "test": "npm run test -w apps/backend",
+    "test": "npm run test -w apps/backend && npm run test -w apps/frontend",
     "test:integration": "npm run test:integration -w apps/backend",
     "dev": "./scripts/dev.sh",
     "fixtures": "./scripts/fixtures.sh",
     "backup": "./scripts/backup.sh",
-    "lint": "oxlint -c .oxlintrc.json apps/backend/src apps/backend/tests apps/frontend/src",
+    "lint": "oxlint -c .oxlintrc.json apps/backend/src apps/backend/tests apps/frontend/src apps/frontend/tests",
     "lint:worker": "workers/transcription/.venv/bin/ruff check workers/transcription"
   },
   "engines": {

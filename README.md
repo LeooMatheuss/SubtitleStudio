@@ -265,7 +265,7 @@ seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
 ## Testes
 
 ```bash
-npm test                    # backend (Vitest): domínio, rotas HTTP, fila — sem FFmpeg nem modelos
+npm test                    # Vitest: backend (domínio, rotas HTTP, fila) e frontend (componentes do editor, jsdom) — sem FFmpeg nem modelos
 npm run test:integration    # E2E real: upload → transcrição → tradução → SRT → edição
 npm run typecheck           # verificação de tipos (backend e frontend)
 npm run lint                # Oxlint (TS/React); só erros falham

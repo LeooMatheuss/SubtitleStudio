@@ -210,15 +210,17 @@ O modelo de ameaça atual: **aplicação local de um único usuário**. Ameaças
 
 | Suite | Comando | Escopo | Requisitos |
 |---|---|---|---|
-| Unitários backend | `npm test` | `apps/backend/tests/*.test.ts` (Vitest): legendas, operações do editor, ASS, caminhos, banco em `:memory:`, todas as rotas HTTP (`app.inject` via `tests/helpers/app.ts`), `QueueRunner` com worker simulado, Ollama com servidor local | Nenhum (nem FFmpeg nem modelos; usa `/bin/sh` para um ffprobe simulado) |
+| Unitários backend | `npm test` (roda backend e frontend) | `apps/backend/tests/*.test.ts` (Vitest): legendas, operações do editor, ASS, caminhos, banco em `:memory:`, todas as rotas HTTP (`app.inject` via `tests/helpers/app.ts`), `QueueRunner` com worker simulado, Ollama com servidor local | Nenhum (nem FFmpeg nem modelos; usa `/bin/sh` para um ffprobe simulado) |
 | Integração E2E | `npm run test:integration` | Pipeline real: upload → ffmpeg → Whisper `small` → NLLB → SRT → edição → burn-in, em diretórios temporários | ffmpeg, venv, modelos em `storage/models`, fixture `tests/fixtures/jfk.mp4` (não versionada; `npm run fixtures` prepara; sem ela a suite é pulada, ou **falha** com `REQUIRE_E2E=1`) |
+| Componentes frontend | `npm test` (ou `npm run test -w apps/frontend`) | `apps/frontend/tests/*.test.tsx` (Vitest + jsdom + Testing Library): edição de texto e tempo no `SegmentList`, limites de arraste da `Timeline` | Nenhum |
 | Worker | `workers/transcription/.venv/bin/python -m pytest workers/transcription/tests` | Funções puras do worker e protocolo | venv |
 | Tipos | `npm run typecheck` | Backend + frontend | — |
 
-Frontend não possui testes automatizados.
+Páginas inteiras (com roteador e API) ainda não têm teste automatizado; continuam exigindo verificação manual.
 
 ### 8.2 Regras
 - **Unitário:** toda lógica pura nova (domínio de legendas, parsers, validadores, mapeadores) **DEVE** ter teste unitário no mesmo PR.
+- **Componentes:** correção de defeito em componente React **DEVE** vir com teste em `apps/frontend/tests/` que falhe sem a correção. Interagir como o usuário (`@testing-library/user-event`), não chamar handlers diretamente.
 - **Rotas:** novas rotas ou correções de rota **DEVEM** ter teste (caso feliz + ao menos um erro) usando `createTestApp()` de `tests/helpers/app.ts`, que reproduz o wiring de `src/index.ts` (o bug ENG-001 só aparecia com esse wiring). `app.inject` preenche um `Host` padrão: comportamento dependente de `Host` ausente exige socket real (ver `tests/routes.test.ts`).
 - **Regressão:** toda correção de bug **DEVE** vir com teste que falha antes e passa depois, quando tecnicamente viável.
 - **Integração:** alterações em `queue/runner.ts`, `transcription/client.ts`, `export/*`, `media/*` ou no worker **DEVEM** rodar `REQUIRE_E2E=1 npm run test:integration` localmente e informar o resultado no PR (ou declarar explicitamente que não foi possível e por quê).
@@ -253,7 +255,7 @@ Frontend não possui testes automatizados.
 | Ambientes | Desenvolvimento (`scripts/dev.sh`) e produção local (`scripts/start.sh`). Não há homologação nem servidor |
 | Docker | Não utilizado. Não introduzir sem item aprovado |
 | Variáveis de ambiente | `.env` na raiz, criado a partir de `.env.example` pelo `install.sh` |
-| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) em PRs e na `main`: `npm ci`, typecheck, testes, build, `npm audit`, pytest, `pip-audit`. Actions referenciadas por tag de versão. Status obrigatório para merge depende da proteção de branch no GitHub (DEVOPS-001) |
+| CI/CD | GitHub Actions (`.github/workflows/ci.yml`) em PRs e em push na `main`/`develop`: `npm ci`, typecheck, lint, testes (backend e frontend), build, `npm audit`, Ruff, pytest, `pip-audit`. Actions fixadas por SHA (com a versão em comentário); atualizar o SHA junto com a versão. Status obrigatório para merge depende da proteção de branch no GitHub (DEVOPS-001) |
 | Build | `npm run build` (frontend primeiro, depois backend). `start.sh` exige `apps/frontend/dist` |
 | Deploy | Manual: `git pull` → `./scripts/install.sh` (ou `npm install` + `npm run build`) → reiniciar `start.sh` |
 | Health check | `GET /api/health` → `{ ok, version }`; `scripts/doctor.sh` para o ambiente |
