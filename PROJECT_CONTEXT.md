@@ -45,7 +45,7 @@ Legenda: **V** = implementada e verificada (teste automatizado ou execução nes
 | Extração de áudio (FFmpeg) | V | integração |
 | Transcrição Faster-Whisper (tiny…large-v3), VAD, palavras, confiança, deduplicação | V | integração + `test_worker.py` |
 | Tradução NLLB-200 por frases com redistribuição | V | integração + `subtitles.test.ts` |
-| Tradução via Ollama (`/api/generate`), com timeout `OLLAMA_TIMEOUT_MS` | P/V | Streaming, timeout por inatividade, cancelamento, erros e linhas omitidas testados com servidor local (`translation-and-files.test.ts`); tradução com um Ollama real **[não verificado]** |
+| Tradução via Ollama (`/api/generate`), com timeout `OLLAMA_TIMEOUT_MS` | P/V | Streaming, timeout por inatividade, cancelamento, erros e linhas omitidas testados com servidor local (`translation-and-files.test.ts`); `qwen2.5:7b` real verificado em 15 legendas (2026-12-31, CPU, ~52 s com a carga do modelo); vídeo completo **[não verificado]** |
 | Pular tradução quando origem = destino | V | `queue-runner.test.ts` (worker simulado) |
 | Ajuste de tempos (sem sobreposição, duração mínima, CPS) e quebra de linhas | V | `subtitles.test.ts` |
 | Download SRT/VTT renderizado a partir dos segmentos atuais | V | integração |
