@@ -104,6 +104,19 @@ describe('QueueRunner — configurações com efeito (ENG-004)', () => {
     expect(t.db.segments.listByProject(project.id)).toHaveLength(1);
   });
 
+  it('reprocessar usa o tradutor atual das configurações, não o da tentativa que falhou', async () => {
+    t.settings.update({ translation: { provider: 'nllb' } });
+    const project = t.createProject({ translationProvider: 'ollama' });
+    const dir = path.join(t.config.paths.projects, project.id);
+    fs.writeFileSync(path.join(dir, 'audio.wav'), '');
+    fs.writeFileSync(path.join(dir, 'transcript.json'), JSON.stringify(fakeTranscript('en')));
+    t.queue.getWorker().translate = (async (texts: string[]) => ({ translations: texts.map(() => 'Traduzido.') })) as never;
+    const job = t.queue.enqueue(project.id, {})!;
+    await internals.pipeline(t.db.projects.get(project.id)!, job, new AbortController().signal);
+    expect(t.db.projects.get(project.id)!.translationProvider).toBe('nllb');
+    expect(t.db.segments.listByProject(project.id)[0]!.translatedText).toBe('Traduzido.');
+  });
+
   it('não inicia jobs com memória livre abaixo do limite', async () => {
     t.settings.update({ performance: { pauseOnLowMemoryMb: 1024 } });
     const project = t.createProject();

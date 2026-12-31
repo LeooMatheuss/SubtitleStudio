@@ -296,7 +296,9 @@ export class QueueRunner {
       this.setStage(project, 'translating', 0.7, 'Idioma de origem igual ao destino — tradução ignorada');
     } else {
       this.setStage(project, 'translating', 0.65, 'Traduzindo');
-      const provider = this.resolveProvider(opts.provider ?? project.translationProvider ?? settings.translation.provider, settings);
+      // project.translationProvider só registra o último tradutor usado: reutilizá-lo aqui prendia o
+      // projeto ao tradutor que falhou, ignorando a troca feita nas Configurações.
+      const provider = this.resolveProvider(opts.provider ?? settings.translation.provider, settings);
       this.db.projects.update(project.id, { translationProvider: provider.id, targetLanguage });
       await provider.translateCues(cues, sourceLanguage, targetLanguage, {
         signal,
@@ -318,8 +320,8 @@ export class QueueRunner {
   }
 
   /**
-   * Provedor explícito do pedido/projeto; valores desconhecidos (ex.: 'none', gravado quando a
-   * origem é igual ao destino) usam o das configurações — antes caíam no NLLB em silêncio.
+   * Provedor explícito do pedido; valores desconhecidos usam o das configurações —
+   * antes caíam no NLLB em silêncio.
    */
   private resolveProvider(id: string, settings: ReturnType<SettingsService['get']>): TranslationProvider {
     const chosen = id === 'ollama' || id === 'nllb' ? id : settings.translation.provider;

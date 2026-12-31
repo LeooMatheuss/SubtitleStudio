@@ -233,12 +233,12 @@ export function ProjectDetailPage() {
           {['failed', 'cancelled', 'awaiting_review', 'completed'].includes(project.status) && (
             <button
               onClick={async () => {
-                if (hasEditor && !confirm('Reprocessar transcreve e traduz de novo, descartando as edições de texto feitas. Continuar?')) return;
+                if (hasEditor && !confirm('Reprocessar traduz de novo com o motor escolhido nas Configurações (a transcrição é reaproveitada), descartando as edições feitas. Continuar?')) return;
                 await api.processProject(project.id, {});
                 void refresh();
               }}
               className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm text-zinc-300 hover:bg-surface-2"
-              title="Transcrever e traduzir novamente"
+              title="Traduzir novamente com o motor escolhido nas Configurações"
             >
               <RotateCcw size={15} /> Reprocessar
             </button>

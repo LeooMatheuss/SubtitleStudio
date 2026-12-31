@@ -24,7 +24,7 @@ const schema = z.object({
   FFMPEG_BIN: z.string().default('ffmpeg'),
   FFPROBE_BIN: z.string().default('ffprobe'),
   OLLAMA_URL: z.string().url().default('http://127.0.0.1:11434'),
-  /** Tempo máximo de cada chamada ao Ollama (uma janela de ~15 legendas). */
+  /** Tempo máximo sem receber nada do Ollama (inclui carregar o modelo). */
   OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(180_000),
   /** Senha única de acesso (vazio = login desligado; obrigatória se HOST não for local). */
   APP_PASSWORD: z.string().optional().transform((v) => (v ? v : undefined))
