@@ -45,7 +45,7 @@ Legenda: **V** = implementada e verificada (teste automatizado ou execução nes
 | Extração de áudio (FFmpeg) | V | integração |
 | Transcrição Faster-Whisper (tiny…large-v3), VAD, palavras, confiança, deduplicação | V | integração + `test_worker.py` |
 | Tradução NLLB-200 por frases com redistribuição | V | integração + `subtitles.test.ts` |
-| Tradução via Ollama (`/api/generate`), com timeout `OLLAMA_TIMEOUT_MS` | P/V | Timeout, cancelamento e erro de conexão testados com servidor local (`translation-and-files.test.ts`); tradução com um Ollama real **[não verificado]** |
+| Tradução via Ollama (`/api/generate`), com timeout `OLLAMA_TIMEOUT_MS` | P/V | Streaming, timeout por inatividade, cancelamento, erros e linhas omitidas testados com servidor local (`translation-and-files.test.ts`); tradução com um Ollama real **[não verificado]** |
 | Pular tradução quando origem = destino | V | `queue-runner.test.ts` (worker simulado) |
 | Ajuste de tempos (sem sobreposição, duração mínima, CPS) e quebra de linhas | V | `subtitles.test.ts` |
 | Download SRT/VTT renderizado a partir dos segmentos atuais | V | integração |
@@ -134,7 +134,7 @@ flowchart LR
 
 **Contexto compartilhado:** `AppContext { config, db, settings, queue, log }` é passado às funções `register*Routes`. `ctx.queue` é atribuído **depois** de `buildServer()` — rotas devem acessá-lo de forma preguiçosa (`() => ctx.queue`), como em `projects/routes.ts`, `queue/routes.ts` e `system/routes.ts`.
 
-**Frontend (`apps/frontend/src`):** SPA com `BrowserRouter`; páginas em `pages/` (rotas PT-BR: `/`, `/novo`, `/fila`, `/projetos`, `/projetos/:id`, `/modelos`, `/configuracoes`); cliente HTTP único em `services/api.ts`; estado local por página com `usePoll` (polling 1,5–60 s); sem biblioteca de estado global; tipos espelhados manualmente em `types.ts`.
+**Frontend (`apps/frontend/src`):** SPA com `BrowserRouter`; páginas em `pages/` (rotas PT-BR: `/`, `/novo`, `/fila`, `/legendados`, `/projetos`, `/projetos/:id`, `/modelos`, `/configuracoes`); cliente HTTP único em `services/api.ts`; estado local por página com `usePoll` (polling 1,5–60 s); sem biblioteca de estado global; tipos espelhados manualmente em `types.ts`.
 
 **Worker (`workers/transcription`):** `main.py` lê uma requisição JSON do stdin, despacha `system_info | list_models | download_model | transcribe | translate`, emite eventos `progress/result/error` em JSON Lines no stdout; logs no stderr ([ADR 0001](docs/adr/0001-worker-python-subprocess.md)).
 
@@ -173,7 +173,7 @@ flowchart LR
   1. `preparing_audio`: se não existir `audio.wav`, FFmpeg → WAV 16 kHz mono.
   2. `transcribing`: se não existir `transcript.json`, worker `transcribe` (idioma pedido, modelo, dispositivo, VAD, `condition_on_previous_text`); resultado salvo em `transcript.json`.
   3. Segmentação por palavras (`buildSourceCues`). Zero cues → erro "Nenhuma fala detectada".
-  4. `translating`: se idioma base de origem = destino, pula; senão `OllamaTranslationProvider` (padrão) ou `NllbTranslationProvider` (bloqueado se `ALLOW_NONCOMMERCIAL_MODELS=false`); provedor desconhecido usa o das configurações.
+  4. `translating`: se idioma base de origem = destino, pula; senão `OllamaTranslationProvider` (padrão) ou `NllbTranslationProvider` (bloqueado se `ALLOW_NONCOMMERCIAL_MODELS=false`); sem provedor explícito no pedido, vale o das configurações (`projects.translation_provider` só registra o último usado).
   5. `syncing`: `fixTiming`, substitui segmentos no banco (transação), grava SRT/VTT em `storage/projects/<id>/` via `writeProjectSubtitles` (idioma fora da lista branca vira `und`); apaga `audio.wav` se `general.autoCleanupAudio`.
   6. Status `awaiting_review` e enfileiramento automático de um job `export`.
 - **Retomada:** etapas pulam se o artefato existir (ADR 0004). Na inicialização, jobs `running` → `queued` e projetos em etapa ativa → `queued`.
@@ -271,7 +271,7 @@ erDiagram
 | FFmpeg/ffprobe | Probe, extração de áudio, burn-in | — | Precisa de libass; binário via `FFMPEG_BIN`/`FFPROBE_BIN` |
 | Worker Python | Transcrição, tradução, modelos, diagnóstico | — | Novo processo por tarefa; modelo recarregado a cada vez; `/api/system/info` também dispara o worker (a tela de Configurações faz polling a cada 10 s) |
 | Hugging Face Hub | Download de `Systran/faster-whisper-<id>` e `JustFrederik/nllb-200-distilled-600M-ct2-int8`, cada um em commit fixo (`revision` em `services/models.py`) | Anônima | Repositório NLLB é de terceiro; atualizar um modelo exige trocar o SHA e retestar |
-| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:7b` (Apache 2.0); `GET /api/tags` para o aviso de status | — | Opcional; timeout por chamada `OLLAMA_TIMEOUT_MS` (padrão 180 s) + cancelamento |
+| Ollama | `POST {OLLAMA_URL}/api/generate`, modelo padrão `qwen2.5:7b` (Apache 2.0); `GET /api/tags` para o aviso de status | — | Opcional; resposta em streaming; timeout por inatividade `OLLAMA_TIMEOUT_MS` (padrão 180 s) + cancelamento; legenda omitida é pedida de novo e, se persistir, fica no original com `lowConfidence` |
 | `xdg-open` | Abrir pasta de saída | — | Linux com ambiente gráfico |
 
 ## 10. Configuração e execução

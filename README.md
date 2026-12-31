@@ -75,6 +75,8 @@ IA e armazenamento) para permitir uma futura evolução para SaaS.
 
 ### Tradução contextual
 - **Ollama** (LLM local, padrão `qwen2.5:7b`, Apache 2.0) ou **NLLB-200** offline (só uso não comercial), por meio de provedores intercambiáveis
+- Página **Vídeos legendados**: acompanha os vídeos em legendagem e baixa os prontos, salvos em `Meus Projetos/<nome do vídeo>/`
+- Aparência da legenda: tamanho, cor das letras e fundo preto, com prévia na mesma proporção do vídeo final
 - Aviso na interface quando o Ollama não responde ou o modelo ainda não foi baixado
 - Tradução por **frases completas** com redistribuição proporcional nos segmentos, preservando os timestamps originais
 - Tradução ignorada automaticamente quando o idioma de origem já é o de destino
@@ -257,7 +259,7 @@ As variáveis de ambiente ficam em `.env` (modelo em [`.env.example`](.env.examp
 | `PYTHON_BIN` | `./workers/transcription/.venv/bin/python` | Interpretador do worker |
 | `FFMPEG_BIN` / `FFPROBE_BIN` | `ffmpeg` / `ffprobe` | Binários de mídia |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Endpoint do Ollama (opcional) |
-| `OLLAMA_TIMEOUT_MS` | `180000` | Tempo máximo de cada chamada ao Ollama |
+| `OLLAMA_TIMEOUT_MS` | `180000` | Tempo máximo sem receber resposta do Ollama (inclui carregar o modelo) |
 | `APP_PASSWORD` | vazio | Senha única de acesso (12+ caracteres). Vazio = login desligado, só permitido com `HOST` local |
 | `SESSION_SECRET` | gerado | Segredo das sessões (32+); se vazio, é gerado em `STORAGE_DIR/.session-secret` (permissão 600) |
 | `SESSION_TTL_HOURS` | `12` | Duração da sessão |
@@ -297,6 +299,8 @@ seguem `{ error, message }` com 400 (validação), 404 (inexistente), 409
 | `PUT` | `/projects/:id/style` | Atualiza o estilo da legenda |
 | `GET` | `/queue` · `POST` `/queue/pause` · `/queue/resume` | Controle da fila (`lowMemory` indica jobs retidos por pouca memória) |
 | `GET` / `PATCH` | `/settings` | Configurações da aplicação (`capabilities.allowNonCommercialModels`) |
+| `GET` | `/videos` | Vídeos em legendagem e legendados existentes em disco |
+| `GET` | `/projects/:id/video` | Baixa o vídeo legendado |
 | `GET` | `/translation/status` | Tradutor padrão e se o Ollama responde e tem o modelo |
 | `GET` | `/models` · `POST` `/models/download` | Modelos de IA |
 | `GET` | `/system/info` | Diagnóstico de hardware e dependências (cache de 60 s; `?refresh=1` força) |
