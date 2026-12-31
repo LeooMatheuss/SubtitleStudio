@@ -33,6 +33,27 @@ describe('rotas HTTP', () => {
   beforeEach(() => { t = createTestApp(); });
   afterEach(() => t.close());
 
+  it('vídeos legendados: lista os em processamento e os que existem no disco, com download', async () => {
+    const ready = t.createProject();
+    const missing = t.createProject();
+    const processing = t.createProject();
+    for (const p of [ready, missing]) t.db.projects.update(p.id, { status: 'completed', outputFolder: p.id, outputVideo: 'vídeo - legendado.mp4' });
+    t.db.projects.update(processing.id, { status: 'translating' });
+    fs.mkdirSync(path.join(t.config.paths.output, ready.id), { recursive: true });
+    fs.writeFileSync(path.join(t.config.paths.output, ready.id, 'vídeo - legendado.mp4'), 'conteudo');
+
+    const list = (await t.call({ method: 'GET', url: '/api/videos' })).json();
+    expect(list.processing.map((p: { id: string }) => p.id)).toEqual([processing.id]);
+    expect(list.ready.map((r: { project: { id: string }; videoSizeBytes: number }) => [r.project.id, r.videoSizeBytes])).toEqual([[ready.id, 8]]);
+
+    const file = await t.call({ method: 'GET', url: `/api/projects/${ready.id}/video` });
+    expect(file.statusCode).toBe(200);
+    expect(file.body).toBe('conteudo');
+    expect(file.headers['content-disposition']).toContain(encodeURIComponent('vídeo - legendado.mp4'));
+    expect((await t.call({ method: 'GET', url: `/api/projects/${missing.id}/video` })).statusCode).toBe(404);
+    expect((await t.call({ method: 'GET', url: `/api/projects/${UNKNOWN}/video` })).statusCode).toBe(404);
+  });
+
   describe('segurança da API local (SEC-002)', () => {
     it('recusa Host ausente, vazio ou fora da lista', async () => {
       // app.inject preenche um Host padrão; por isso o caso "sem Host" usa um socket real.

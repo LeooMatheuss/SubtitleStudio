@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import {
-  Clapperboard, Cpu, FolderOpen, LayoutDashboard, ListVideo, LogOut, PlusCircle, Settings,
+  Captions, Clapperboard, Cpu, FolderOpen, LayoutDashboard, ListVideo, LogOut, PlusCircle, Settings,
 } from 'lucide-react';
 import { useAuth } from './AuthGate';
 
@@ -8,6 +8,7 @@ const ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/novo', label: 'Novo projeto', icon: PlusCircle },
   { to: '/fila', label: 'Fila de processamento', icon: ListVideo },
+  { to: '/legendados', label: 'Vídeos legendados', icon: Captions },
   { to: '/projetos', label: 'Meus projetos', icon: FolderOpen },
   { to: '/modelos', label: 'Modelos de IA', icon: Cpu },
   { to: '/configuracoes', label: 'Configurações', icon: Settings },

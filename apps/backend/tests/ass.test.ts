@@ -47,6 +47,13 @@ describe('toAss', () => {
     expect(ass).toMatch(/,\s*3,\s*\d+,\s*\d+,\s*2,/); // borderStyle=3 com alignment=2
   });
 
+  it('fonte grande quebra dentro da tela; com fundo não há sombra duplicada', () => {
+    const style = { ...DEFAULT_SUBTITLE_STYLE, background: true, bgOpacity: 1, shadow: true };
+    const ass = toAss([cue()], { width: 1920, height: 1080, style, rules: DEFAULT_RULES, kind: 'translated' });
+    expect(ass).toContain('WrapStyle: 0');
+    expect(ass).toMatch(/,3,9,0,2,/); // caixa, margem interna, sem sombra, centralizada embaixo
+  });
+
   it('posição superior usa alinhamento 8', () => {
     const style = { ...DEFAULT_SUBTITLE_STYLE, position: 'top' as const };
     const ass = toAss([cue()], { width: 1920, height: 1080, style, rules: DEFAULT_RULES, kind: 'translated' });

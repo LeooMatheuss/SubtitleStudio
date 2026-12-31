@@ -53,6 +53,10 @@ export interface Project {
   updatedAt: string;
 }
 
+/** Na fila ou em alguma etapa do processamento. */
+export const ACTIVE_PROJECT_STATUSES: readonly ProjectStatus[] =
+  ['queued', 'preparing_audio', 'transcribing', 'translating', 'syncing', 'exporting'];
+
 /** Estilo visual das legendas (preview no editor e, futuramente, burn-in). */
 export interface SubtitleStyle {
   fontFamily: string;

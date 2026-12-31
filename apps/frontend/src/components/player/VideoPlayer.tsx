@@ -33,7 +33,8 @@ export function activeSegment(segments: Segment[], ms: number): Segment | null {
 export function overlayCss(style: SubtitleStyle, hasVideo: boolean): React.CSSProperties {
   const base: React.CSSProperties = {
     fontFamily: `"${style.fontFamily}", sans-serif`,
-    fontSize: `clamp(12px, ${(style.fontSize / 1080) * 100 * 2.2}px, 3.2vw)`,
+    // Mesma proporção do vídeo exportado: px a 1080p → % da largura do quadro 16:9 (cqw).
+    fontSize: `${((style.fontSize / 1920) * 100).toFixed(3)}cqw`,
     color: style.color,
     fontWeight: style.bold ? 700 : 500,
     textAlign: 'center',
@@ -56,10 +57,10 @@ export function overlayCss(style: SubtitleStyle, hasVideo: boolean): React.CSSPr
 
 const positionCss = (p: SubtitleStyle['position']): React.CSSProperties =>
   p === 'top'
-    ? { top: '6%' }
+    ? { top: '7%' }
     : p === 'center'
       ? { top: '50%', transform: 'translateY(-50%)' }
-      : { bottom: '8%' };
+      : { bottom: '7%' };
 
 export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
   { src, hasVideo, segments, style, showOriginal, onTimeUpdate, onDuration }, ref,
@@ -151,7 +152,7 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
 
   return (
     <div className="overflow-hidden rounded-xl border border-line-soft bg-black">
-      <div className="relative">
+      <div className="relative" style={{ containerType: 'inline-size' }}>
         <video
           ref={(el) => { mediaRef.current = el; }}
           src={src}
@@ -164,7 +165,7 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
           onClick={() => (playing ? media().pause() : void media().play())}
         />
         {overlayText && (
-          <div className="pointer-events-none absolute inset-x-[8%]" style={positionCss(style.position)}>
+          <div data-testid="subtitle-overlay" className="pointer-events-none absolute inset-x-[6%] flex justify-center" style={positionCss(style.position)}>
             <span style={overlayCss(style, true)}>{overlayText}</span>
           </div>
         )}

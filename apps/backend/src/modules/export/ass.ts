@@ -62,14 +62,16 @@ export function toAss(cues: Cue[], opts: AssOptions): string {
   const borderStyle = boxed ? 3 : 1;
   const outlineColour = boxed ? toAssColor('#000000', style.bgOpacity) : toAssColor(style.outlineColor);
   const outline = boxed ? Math.max(2, Math.round(fontSize * 0.18)) : style.outline ? Math.max(1, Math.round(fontSize * 0.06)) : 0;
-  const shadow = style.shadow ? Math.max(1, Math.round(fontSize * 0.04)) : 0;
+  // Com fundo, a sombra do libass viraria uma segunda caixa deslocada.
+  const shadow = style.shadow && !boxed ? Math.max(1, Math.round(fontSize * 0.04)) : 0;
 
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
     `PlayResX: ${width}`,
     `PlayResY: ${height}`,
-    'WrapStyle: 2',
+    // 0 = quebra linhas que não cabem na largura (fontes grandes sairiam da tela com 2).
+    'WrapStyle: 0',
     'ScaledBorderAndShadow: yes',
     'YCbCr Matrix: TV.709',
     '',

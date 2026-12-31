@@ -6,6 +6,7 @@ import { ImportPage } from './pages/ImportPage';
 import { QueuePage } from './pages/QueuePage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { ProjectDetailPage } from './pages/ProjectDetailPage';
+import { VideosPage } from './pages/VideosPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -21,6 +22,7 @@ export default function App() {
               <Route path="/" element={<DashboardPage />} />
               <Route path="/novo" element={<ImportPage />} />
               <Route path="/fila" element={<QueuePage />} />
+              <Route path="/legendados" element={<VideosPage />} />
               <Route path="/projetos" element={<ProjectsPage />} />
               <Route path="/projetos/:id" element={<ProjectDetailPage />} />
               <Route path="/modelos" element={<ModelsPage />} />

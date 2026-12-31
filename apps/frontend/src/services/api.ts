@@ -86,6 +86,10 @@ export const api = {
       outputPath: string | null; outputRoot: string; savedVideoExists: boolean;
     }>(`/api/projects/${id}`),
 
+  videos: () =>
+    req<{ processing: Project[]; ready: { project: Project; videoSizeBytes: number }[]; outputRoot: string }>('/api/videos'),
+  videoUrl: (id: string) => `/api/projects/${id}/video`,
+
   saveVideo: (id: string) => req<{ job: Job }>(`/api/projects/${id}/save`, { method: 'POST' }),
 
   openFolder: (id: string) => req<{ ok: boolean; path: string }>(`/api/projects/${id}/open-folder`, { method: 'POST' }),

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../../server.js';
 import { notFound } from '../../utils/errors.js';
+import { ACTIVE_PROJECT_STATUSES } from '../../database/types.js';
 import { assertValidId, safeJoin } from '../../utils/paths.js';
 
 const MIME: Record<string, string> = {
@@ -15,8 +16,45 @@ const MIME: Record<string, string> = {
 const RANGE_RE = /^bytes=(\d*)-(\d*)$/;
 const CHUNK_CAP = 8 * 1024 * 1024; // 8 MB por resposta parcial
 
+const fileSize = (file: string): number | null => {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+};
+
 /** Streaming do arquivo de mídia do projeto com suporte a Range (seek no player). */
 export function registerMediaRoutes(app: FastifyInstance, ctx: AppContext) {
+  const savedVideoPath = (p: { outputFolder: string | null; outputVideo: string | null }) =>
+    (p.outputFolder && p.outputVideo ? safeJoin(ctx.config.paths.output, p.outputFolder, p.outputVideo) : null);
+
+  // Vídeos em legendagem e já salvos em "Meus Projetos" (só os que ainda existem no disco).
+  app.get('/api/videos', async () => {
+    const processing = ctx.db.projects.list({ status: [...ACTIVE_PROJECT_STATUSES], limit: 200 }).items;
+    const ready = ctx.db.projects.list({ limit: 1000 }).items.flatMap((project) => {
+      const file = savedVideoPath(project);
+      const size = file ? fileSize(file) : null;
+      return size === null ? [] : [{ project, videoSizeBytes: size }];
+    }).sort((a, b) => (b.project.videoSavedAt ?? '').localeCompare(a.project.videoSavedAt ?? ''));
+    return { processing, ready, outputRoot: ctx.config.paths.output };
+  });
+
+  // Download do vídeo legendado.
+  app.get('/api/projects/:id/video', async (req, reply) => {
+    const id = assertValidId((req.params as { id: string }).id);
+    const project = ctx.db.projects.get(id);
+    if (!project) throw notFound('Projeto');
+    const file = savedVideoPath(project);
+    const size = file ? fileSize(file) : null;
+    if (!file || size === null) throw notFound('Vídeo legendado');
+    return reply
+      .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(project.outputVideo!)}`)
+      .header('Content-Length', size)
+      .type('video/mp4')
+      .send(fs.createReadStream(file));
+  });
+
   app.get('/api/projects/:id/media', async (req, reply) => {
     const id = assertValidId((req.params as { id: string }).id);
     const project = ctx.db.projects.get(id);
